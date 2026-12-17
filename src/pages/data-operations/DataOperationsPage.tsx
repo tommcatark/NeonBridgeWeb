@@ -4,7 +4,7 @@ import { Alert, App, Button, Input, Segmented, Select, Spin } from 'antd'
 import { GripVertical, Play, Plus, Save, SquareTerminal } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/common/EmptyState'
-import { ApiError, apiClient } from '@/services/api/client'
+import { ApiError, apiClient, databaseConnectBudgetMs } from '@/services/api/client'
 import type { DatabaseConnection } from '@/types/connection'
 
 interface Draft {
@@ -108,7 +108,7 @@ export default function DataOperationsPage() {
       apiClient.post<Execution>(
         '/data-operations/' + operation.id + '/execute',
         { version: operation.version, sequential },
-        { timeoutMs: 65000 },
+        { timeoutMs: databaseConnectBudgetMs + 65_000 },
       ),
     onMutate: ({ operation }) => {
       appendLogs([{ timestamp: new Date().toISOString(), level: 'info', message: '已提交「' + operation.name + '」的执行请求' }])

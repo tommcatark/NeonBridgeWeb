@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, InputNumber, Modal, Radio, Select } from 'antd'
 import { PlugZap } from 'lucide-react'
 import type { ConnectionDraft, ConnectionTestResult, DatabaseConnection } from '@/types/connection'
-import { testConnectionDraft } from '@/services/api/connectionApi'
+import { testConnection, testConnectionDraft } from '@/services/api/connectionApi'
 import { sslModeLabels } from './connectionMeta'
 
 interface ConnectionFormModalProps {
@@ -53,8 +53,19 @@ export function ConnectionFormModal({
     setTesting(true)
     setTestResult(null)
     try {
-      const result = await testConnectionDraft({ ...values, password: values.password ?? '' })
+      const fields = ['role', 'host', 'port', 'database', 'username', 'sslMode'] as const
+      const useSaved = connection && !values.password
+      if (useSaved && !fields.every(key => values[key] === connection[key])) {
+        form.setFields([{ name: 'password', errors: ['连接参数已更改，请输入密码后测试。'] }])
+        return
+      }
+      const result = useSaved
+        ? await testConnection(connection.id)
+        : await testConnectionDraft(values)
       setTestResult(result)
+    } catch (error) {
+      setTestResult({ success: false, latencyMs: 0, mocked: false,
+        message: error instanceof Error ? error.message : '连接测试失败' })
     } finally {
       setTesting(false)
     }

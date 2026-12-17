@@ -1,4 +1,4 @@
-import { apiClient, apiConfig } from './client'
+import { apiClient, apiConfig, databaseConnectBudgetMs } from './client'
 import { mockExecuteSql } from '@/services/mock/sql'
 import type { QueryExecution, SqlQueryPayload } from '@/types/sql'
 
@@ -28,7 +28,7 @@ export function isReadOnlyQuery(sql: string): boolean {
 /** SQL is always executed by the backend; the frontend never opens a DB socket. */
 export async function executeSql(payload: SqlQueryPayload, timeoutSeconds = 10): Promise<QueryExecution> {
   if (apiConfig.sqlUseMock) return mockExecuteSql(payload)
-  const execution = await apiClient.post<QueryExecution>('/sql/execute', payload, { timeoutMs: (timeoutSeconds + 10) * 1000 })
+  const execution = await apiClient.post<QueryExecution>('/sql/execute', payload, { timeoutMs: databaseConnectBudgetMs + (timeoutSeconds + 10) * 1000 })
   return {
     ...execution,
     // 后端以字符串返回耗时，统一转为毫秒数值供界面展示。

@@ -1,4 +1,4 @@
-import { apiClient, apiConfig } from './client'
+import { apiClient, apiConfig, databaseConnectBudgetMs } from './client'
 import type {
   ConnectionDraft,
   ConnectionTestResult,
@@ -38,14 +38,16 @@ export function deleteConnection(id: string): Promise<void> {
     : apiClient.delete(`/connections/${id}`)
 }
 
+const testTimeout = { timeoutMs: databaseConnectBudgetMs + 10_000 }
+
 export function testConnection(id: string): Promise<ConnectionTestResult> {
   return apiConfig.connectionsUseMock
     ? mockTestConnection(id)
-    : apiClient.post(`/connections/${id}/test`)
+    : apiClient.post(`/connections/${id}/test`, undefined, testTimeout)
 }
 
 export function testConnectionDraft(draft: ConnectionDraft): Promise<ConnectionTestResult> {
   return apiConfig.connectionsUseMock
     ? mockTestDraft(draft)
-    : apiClient.post('/connections/test', draft)
+    : apiClient.post('/connections/test', draft, testTimeout)
 }

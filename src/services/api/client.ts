@@ -27,6 +27,9 @@ export const apiConfig = {
   timeout: 15_000,
 } as const
 
+// Total server-side time reserved for opening a database connection, including retries.
+export const databaseConnectBudgetMs = 30_000
+
 export type DataMode = 'mock' | 'mixed' | 'live'
 
 /**
