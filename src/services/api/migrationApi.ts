@@ -24,14 +24,19 @@ export function createMigration(draft: MigrationDraft): Promise<MigrationTask> {
   return apiClient.post<MigrationTask>('/migrations', draft)
 }
 
+export function updateMigration(id: string, draft: MigrationDraft, version: number): Promise<MigrationTask> {
+  return apiClient.put<MigrationTask>(`/migrations/${encodeURIComponent(id)}`, { ...draft, version })
+}
+
 export function runMigrationAction(
   id: string,
   action: MigrationAction,
   mock = false,
+  version?: number,
 ): Promise<MigrationTask> {
   return mock
     ? mockRunMigrationAction(id, action)
-    : apiClient.post<MigrationTask>(`/migrations/${id}/${action}`)
+    : apiClient.post<MigrationTask>(`/migrations/${id}/${action}`, undefined, { query: { version } })
 }
 
 export function deleteMigration(id: string): Promise<void> {

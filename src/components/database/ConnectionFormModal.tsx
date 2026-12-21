@@ -101,11 +101,11 @@ export function ConnectionFormModal({
           >
             <Input placeholder="例如 prod-orders-pg" />
           </Form.Item>
-          <Form.Item name="role" label="连接角色" rules={[{ required: true }]}>
+          <Form.Item name="role" label="默认迁移用途" rules={[{ required: true }]}>
             <Radio.Group
               options={[
-                { label: '源库 · PostgreSQL', value: 'source' },
-                { label: '目标库 · Neon', value: 'target' },
+                { label: '默认源库', value: 'source' },
+                { label: '默认目标库', value: 'target' },
               ]}
               optionType="button"
               buttonStyle="solid"

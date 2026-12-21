@@ -79,7 +79,7 @@ export default function ConnectionsPage() {
     } else {
       mutations.create.mutate(draft, {
         onSuccess: () => {
-          message.success('连接已创建（Mock），请执行连接测试')
+          message.success('连接已创建，请执行连接测试')
           setModalOpen(false)
         },
         onError: (error) => message.error(error.message),
@@ -91,7 +91,7 @@ export default function ConnectionsPage() {
     mutations.test.mutate(record.id, {
       onSuccess: (result) => {
         if (result.success) {
-          message.success(`${record.name}：Mock 检测通过，延迟 ${result.latencyMs} ms`)
+          message.success(`${record.name} 检测通过，延迟 ${result.latencyMs} ms`)
         } else {
           message.error(`${record.name}：${result.message}`)
         }
@@ -143,7 +143,7 @@ export default function ConnectionsPage() {
         <div className="flex items-start gap-2.5">
           <span
             className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded border ${
-              record.role === 'target'
+              record.engine === 'neon'
                 ? 'border-accent/25 bg-accent-soft text-accent'
                 : 'border-line bg-surface-2 text-ink-2'
             }`}
@@ -165,7 +165,8 @@ export default function ConnectionsPage() {
               )}
             </div>
             <div className="mt-0.5 truncate text-2xs text-ink-3">
-              {record.description || (record.role === 'source' ? 'PostgreSQL 源库' : 'Neon 目标库')}
+              {record.engine === 'neon' ? 'Neon' : 'PostgreSQL'} · {record.role === 'source' ? '默认源库' : '默认目标库'}
+              {record.description && ` · ${record.description}`}
             </div>
           </div>
         </div>
@@ -248,22 +249,25 @@ export default function ConnectionsPage() {
             menu={{
               items: [
                 {
-                  key: 'activate',
+                  key: 'source',
                   icon: <CheckCircle2 size={13} />,
-                  label: record.role === 'source' ? '设为当前源库' : '设为当前目标库',
-                  disabled:
-                    record.role === 'source'
-                      ? record.id === activeSourceId
-                      : record.id === activeTargetId,
+                  label: '设为当前源库',
+                  disabled: record.id === activeSourceId,
+                },
+                {
+                  key: 'target',
+                  icon: <CheckCircle2 size={13} />,
+                  label: '设为当前目标库',
+                  disabled: record.id === activeTargetId,
                 },
                 { key: 'browser', icon: <ArrowUpRight size={13} />, label: '在浏览器中打开' },
                 { type: 'divider' },
                 { key: 'delete', icon: <Trash2 size={13} />, label: '删除连接', danger: true },
               ],
               onClick: ({ key }) => {
-                if (key === 'activate') {
-                  setActive(record.role, record.id)
-                  message.success(`已切换当前${record.role === 'source' ? '源库' : '目标库'}`)
+                if (key === 'source' || key === 'target') {
+                  setActive(key, record.id)
+                  message.success(`已切换当前${key === 'source' ? '源库' : '目标库'}`)
                 }
                 if (key === 'browser') navigate('/browser')
                 if (key === 'delete') handleDelete(record)
@@ -281,7 +285,7 @@ export default function ConnectionsPage() {
     <div className="px-3 py-3 sm:px-5 sm:py-4">
       <PageHeader
         title="连接管理"
-        description="管理 PostgreSQL 源库与 Neon 目标库连接；密码密文传输，状态由后端检测接口返回"
+        description="管理 PostgreSQL 和 Neon 连接。每个迁移任务可单独选择读取和写入的数据库。"
         badge={apiConfig.connectionsUseMock ? <MockTag /> : <LiveTag />}
         actions={
           <>
@@ -302,8 +306,8 @@ export default function ConnectionsPage() {
 
       <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: '连接总数', value: error ? '—' : String(connections.length), hint: error ? '列表加载失败' : `源库 ${connections.filter((i) => i.role === 'source').length} · 目标 ${connections.filter((i) => i.role === 'target').length}` },
-          { label: '已连接（Mock）', value: error ? '—' : String(connectedCount), hint: error ? '请重试加载' : `失败 ${connections.filter((i) => i.status === 'error').length} · 未检测 ${connections.filter((i) => i.status === 'disconnected').length}` },
+          { label: '连接总数', value: error ? '—' : String(connections.length), hint: error ? '列表加载失败' : `默认源库 ${connections.filter((i) => i.role === 'source').length} · 默认目标库 ${connections.filter((i) => i.role === 'target').length}` },
+          { label: '已连接', value: error ? '—' : String(connectedCount), hint: error ? '请重试加载' : `失败 ${connections.filter((i) => i.status === 'error').length} · 未检测 ${connections.filter((i) => i.status === 'disconnected').length}` },
           { label: '当前源库', value: error ? '—' : activeSource?.name ?? '未选择', hint: error ? '数据不可用' : activeSource?.host ?? '在列表中设置' },
           { label: '当前目标库', value: error ? '—' : activeTarget?.name ?? '未选择', hint: error ? '数据不可用' : activeTarget?.host ?? '在列表中设置' },
         ].map((item) => (
@@ -323,8 +327,8 @@ export default function ConnectionsPage() {
             onChange={(value) => setRoleFilter(value as RoleFilter)}
             options={[
               { label: `全部 ${connections.length}`, value: 'all' },
-              { label: '源库', value: 'source' },
-              { label: '目标库', value: 'target' },
+              { label: '默认源库', value: 'source' },
+              { label: '默认目标库', value: 'target' },
             ]}
           />
           <Input
@@ -372,8 +376,8 @@ export default function ConnectionsPage() {
                   error
                     ? error.message
                     : connections.length === 0
-                      ? '先创建一个 PostgreSQL 源库连接，再添加 Neon 目标库连接。'
-                      : '尝试调整角色、状态筛选或搜索关键字。'
+                      ? '添加参与迁移的两个数据库连接。'
+                      : '尝试调整默认用途、状态筛选或搜索关键字。'
                 }
                 action={
                   error ? (

@@ -37,11 +37,12 @@ export default function MonitoringPage() {
   const detailQuery = useMigrationDetail(activeId, false, false)
 
   const handleAction = (next: MigrationAction) => {
-    if (!activeId) return
+    const task = detailQuery.data?.task
+    if (!activeId || task?.id !== activeId) return
     const id = activeId
     const executeAction = async () => {
       try {
-        await action.mutateAsync({ id, action: next })
+        await action.mutateAsync({ id, action: next, version: task.version })
         message.success(`已提交${actionMeta[next].label}请求`)
       } catch (mutationError) {
         message.error(mutationError instanceof Error ? mutationError.message : '任务操作失败')
@@ -49,14 +50,17 @@ export default function MonitoringPage() {
     }
 
     const writesData = next === 'start' || next === 'resume' || next === 'retry'
-    if (next !== 'cancel' && !(writesData && detailQuery.data?.task.options.truncateTarget)) {
+    const rerun = next === 'start' && (task.version ?? 1) > 1 && !task.options.truncateTarget
+    if (next !== 'cancel' && !rerun && !(writesData && task.options.truncateTarget)) {
       void executeAction()
       return
     }
 
     modal.confirm({
       title: `确认${actionMeta[next].label}当前迁移任务？`,
-      content: next === 'cancel' ? '已提交的表会保留，正在复制的表会尽快回滚。' : '执行时会清空尚未完成的目标表再复制数据。',
+      content: next === 'cancel' ? '已提交的表会保留，正在复制的表会尽快回滚。'
+        : rerun ? `将按新配置向「${task.targetName}」追加数据。之前写入的行仍在，可能重复写入或出现主键冲突。`
+        : `执行时会先清空「${task.targetName}」中尚未完成的目标表。`,
       okText: '确认',
       okButtonProps: { danger: true },
       cancelText: '返回',

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { App as AntdApp, Button, Drawer, Input, Segmented, Tooltip } from 'antd'
 import {
   Activity,
@@ -19,7 +20,7 @@ import { MigrationTaskTable } from '@/components/migration/MigrationTaskTable'
 import { actionMeta } from '@/components/migration/migrationMeta'
 import { useMigrationDetail, useMigrationMutations, useMigrations } from '@/hooks/useMigrations'
 import { useConnectionStore } from '@/stores/useConnectionStore'
-import type { MigrationAction, MigrationDraft, MigrationTask } from '@/types/migration'
+import type { MigrationAction, MigrationDraft, MigrationTask, MigrationTaskDetail } from '@/types/migration'
 
 type StatusFilter = 'all' | 'running' | 'pending' | 'paused' | 'finished' | 'failed'
 
@@ -40,11 +41,19 @@ const filterOptions = [
 export default function MigrationsPage() {
   const { message, modal } = AntdApp.useApp()
   const { data: tasks = [], isLoading, isFetching, refetch, error } = useMigrations()
-  const { create, action, remove } = useMigrationMutations()
+  const { create, update, action, remove } = useMigrationMutations()
+  const [editing, setEditing] = useState<MigrationTaskDetail>()
   const { activeSourceId, activeTargetId } = useConnectionStore()
   const [detailId, setDetailId] = useState<string>()
   const detailQuery = useMigrationDetail(detailId)
-  const [modalOpen, setModalOpen] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const modalOpen = params.get('new') === '1'
+  const setModalOpen = (open: boolean) => {
+    const next = new URLSearchParams(params)
+    if (open) next.set('new', '1')
+    else next.delete('new')
+    setParams(next, { replace: true })
+  }
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [keyword, setKeyword] = useState('')
 
@@ -94,19 +103,21 @@ export default function MigrationsPage() {
     if (!task || action.isPending) return
     const submit = async () => {
       try {
-        await action.mutateAsync({ id: task.id, action: next })
+        await action.mutateAsync({ id: task.id, action: next, version: task.version })
         message.success(`已提交${actionMeta[next].label}请求`)
       } catch (error) {
         message.error(error instanceof Error ? error.message : '迁移动作提交失败')
       }
     }
     const writesData = next === 'start' || next === 'resume' || next === 'retry'
-    if (next === 'cancel' || (writesData && task.options.truncateTarget)) {
+    const rerun = next === 'start' && (task.version ?? 1) > 1 && !task.options.truncateTarget
+    if (next === 'cancel' || rerun || (writesData && task.options.truncateTarget)) {
       modal.confirm({
         title: `确认${actionMeta[next].label}迁移任务？`,
         content: next === 'cancel'
           ? '取消后将保留已提交的表数据，正在复制的表会尽快回滚。'
-          : '执行时会清空尚未完成的目标表再复制数据。请确认目标连接和表。',
+          : rerun ? `将按新配置向「${task.targetName}」追加数据。之前写入的行仍在，可能重复写入或出现主键冲突。`
+          : `从「${task.sourceName}」读取并写入「${task.targetName}」。执行时会先清空目标库中尚未完成的表。`,
         okButtonProps: { danger: true },
         onOk: submit,
       })
@@ -115,14 +126,18 @@ export default function MigrationsPage() {
     void submit()
   }
 
-  const createTask = async (draft: MigrationDraft) => {
+  const saveTask = async (draft: MigrationDraft) => {
     try {
-      const task = await create.mutateAsync(draft)
-      setModalOpen(false)
+      if (editing && editing.task.version === undefined) throw new Error('任务缺少版本号，请刷新详情后重试')
+      const task = editing
+        ? await update.mutateAsync({ id: editing.task.id, draft, version: editing.task.version! })
+        : await create.mutateAsync(draft)
+      if (editing) setEditing(undefined)
+      else setModalOpen(false)
       setDetailId(task.id)
-      message.success('迁移任务已创建')
-    } catch (createError) {
-      message.error(createError instanceof Error ? createError.message : '创建迁移任务失败')
+      message.success(editing ? '修改已保存，任务待启动' : '迁移任务已创建')
+    } catch (saveError) {
+      message.error(saveError instanceof Error ? saveError.message : '保存迁移任务失败')
     }
   }
 
@@ -130,7 +145,7 @@ export default function MigrationsPage() {
     <div className="flex min-h-full flex-col px-3 py-3 sm:px-5 sm:py-4">
       <PageHeader
         title="迁移任务"
-        description="选择一张或多张 PostgreSQL 表并迁移其数据"
+        description="在 PostgreSQL 与 Neon 之间双向迁移，创建任务时可交换源库和目标库。"
         actions={
           <>
             <Tooltip title="刷新任务列表">
@@ -226,7 +241,7 @@ export default function MigrationsPage() {
                 title={tasks.length === 0 ? '还没有迁移任务' : '没有匹配的任务'}
                 description={
                   tasks.length === 0
-                    ? '创建第一个任务，把 PostgreSQL 中的表迁移到 Neon'
+                    ? '选择源库、目标库和需要复制的表，创建迁移任务'
                     : '调整筛选条件或搜索关键字后再试'
                 }
                 action={
@@ -252,17 +267,20 @@ export default function MigrationsPage() {
           error={detailQuery.error}
           actionPending={action.isPending ? action.variables?.action : undefined}
           onAction={handleAction}
+          onEdit={() => setEditing(detailQuery.data)}
           onRefresh={() => void detailQuery.refetch()}
         />
       </Drawer>
 
       <CreateMigrationModal
-        open={modalOpen}
-        submitting={create.isPending}
+        key={editing?.task.id ?? 'new'}
+        open={modalOpen || Boolean(editing)}
+        editing={editing}
+        submitting={create.isPending || update.isPending}
         defaultSourceId={activeSourceId}
         defaultTargetId={activeTargetId}
-        onCancel={() => setModalOpen(false)}
-        onSubmit={createTask}
+        onCancel={() => editing ? setEditing(undefined) : setModalOpen(false)}
+        onSubmit={saveTask}
       />
     </div>
   )

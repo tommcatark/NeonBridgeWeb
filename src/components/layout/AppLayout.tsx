@@ -6,7 +6,7 @@ import { StatusBar } from './StatusBar'
 import { findNavItem } from '@/config/navigation'
 import { useConnections } from '@/hooks/useConnections'
 import { useAppStore } from '@/stores/useAppStore'
-import { useConnectionStore } from '@/stores/useConnectionStore'
+import { defaultConnectionPair, useConnectionStore } from '@/stores/useConnectionStore'
 
 export function AppLayout() {
   const { pathname } = useLocation()
@@ -14,15 +14,16 @@ export function AppLayout() {
   const setSidebarCollapsed = useAppStore((state) => state.setSidebarCollapsed)
   const { data: connections = [] } = useConnections()
   const activeSourceId = useConnectionStore((state) => state.activeSourceId)
-  const setActive = useConnectionStore((state) => state.setActive)
+  const activeTargetId = useConnectionStore((state) => state.activeTargetId)
 
-  // 连接来源切换到真实后端后，持久化的旧连接 id 会失效，统一回退到第一个可用连接。
+  // 保留用户指定的方向，仅为失效或缺失的位置选择默认连接。
   useEffect(() => {
     if (connections.length === 0) return
-    if (connections.some((connection) => connection.id === activeSourceId)) return
-    const fallback = connections.find((connection) => connection.role === 'source') ?? connections[0]
-    setActive('source', fallback.id)
-  }, [connections, activeSourceId, setActive])
+    const pair = defaultConnectionPair(connections, activeSourceId, activeTargetId)
+    if (pair.activeSourceId !== activeSourceId || pair.activeTargetId !== activeTargetId) {
+      useConnectionStore.setState(pair)
+    }
+  }, [connections, activeSourceId, activeTargetId])
 
   useEffect(() => {
     const item = findNavItem(pathname)

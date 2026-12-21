@@ -403,6 +403,7 @@ export async function mockCreateMigration(draft: MigrationDraft): Promise<Migrat
     throw new Error('源库与目标库不能是同一个连接')
   }
   if (draft.tables.length === 0) throw new Error('请至少选择一个迁移对象')
+  if (draft.tables.includes('public._neonbridge_migration_commits')) throw new Error('不能迁移内部检查点表')
 
   const connections = await mockListConnections()
   const sourceName =

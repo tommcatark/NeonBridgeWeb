@@ -49,7 +49,7 @@ export const navigationGroups: NavGroup[] = [
         label: '连接管理',
         path: '/connections',
         icon: PlugZap,
-        description: '管理 PostgreSQL 源库与 Neon 目标库连接',
+        description: '管理 PostgreSQL 和 Neon 连接及默认迁移用途',
       },
       {
         key: 'browser',

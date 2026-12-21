@@ -5,6 +5,7 @@ import {
   getMigrationDetail,
   getMonitorOverview,
   listMigrations,
+  updateMigration,
   runMigrationAction,
 } from '@/services/api/migrationApi'
 import type { MigrationAction, MigrationDraft } from '@/types/migration'
@@ -59,8 +60,13 @@ export function useMigrationMutations(mockMonitorActions = false) {
     onSuccess: invalidate,
   })
   const action = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: MigrationAction }) =>
-      runMigrationAction(id, action, mockMonitorActions),
+    mutationFn: ({ id, action, version }: { id: string; action: MigrationAction; version?: number }) =>
+      runMigrationAction(id, action, mockMonitorActions, version),
+    onSuccess: invalidate,
+  })
+  const update = useMutation({
+    mutationFn: ({ id, draft, version }: { id: string; draft: MigrationDraft; version: number }) =>
+      updateMigration(id, draft, version),
     onSuccess: invalidate,
   })
   const remove = useMutation({
@@ -68,5 +74,5 @@ export function useMigrationMutations(mockMonitorActions = false) {
     onSuccess: invalidate,
   })
 
-  return { create, action, remove }
+  return { create, update, action, remove }
 }

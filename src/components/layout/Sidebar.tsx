@@ -49,7 +49,7 @@ export function Sidebar() {
           <div className="min-w-0 leading-tight">
             <div className="truncate text-md font-semibold tracking-tight text-ink">NeonBridge</div>
             <div className="mt-0.5 truncate font-mono text-2xs uppercase tracking-wider text-ink-3">
-              {settings?.workspaceName ?? 'pg → neon'}
+              {settings?.workspaceName ?? 'pg ↔ neon'}
             </div>
           </div>
         )}

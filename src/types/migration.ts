@@ -25,6 +25,8 @@ export interface MigrationOptions {
 }
 
 export interface MigrationTablePlan {
+  customSql?: boolean
+  customWrite?: boolean
   schema: string
   table: string
   estimatedRows: number
@@ -33,6 +35,7 @@ export interface MigrationTablePlan {
 }
 
 export interface MigrationTask {
+  version?: number
   id: string
   name: string
   status: LifecycleStatus
@@ -59,6 +62,11 @@ export interface MigrationTask {
   tables: MigrationTablePlan[]
 }
 
+export interface MigrationQuery {
+  targetTable: string
+  sql: string
+}
+
 export interface MigrationDraft {
   name: string
   sourceConnectionId: string
@@ -66,6 +74,8 @@ export interface MigrationDraft {
   mode: MigrationMode
   /** `schema.table` 形式的对象标识。 */
   tables: string[]
+  queries?: MigrationQuery[]
+  writes?: MigrationQuery[]
   options: MigrationOptions
 }
 
@@ -84,6 +94,8 @@ export interface MigrationEvent {
 }
 
 export interface MigrationTaskDetail {
+  queries?: MigrationQuery[]
+  writes?: MigrationQuery[]
   task: MigrationTask
   series: MigrationProgressPoint[]
   events: MigrationEvent[]

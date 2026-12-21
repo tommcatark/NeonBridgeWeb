@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { getCatalog, getTableDetail } from '@/services/api/databaseApi'
 
-export function useCatalog(connectionId?: string) {
+export function useCatalog(connectionId?: string, staleTime?: number) {
   return useQuery({
     queryKey: ['catalog', connectionId],
     queryFn: () => getCatalog(connectionId!),
     enabled: Boolean(connectionId),
+    ...(staleTime !== undefined && { staleTime }),
   })
 }
 

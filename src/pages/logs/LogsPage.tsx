@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { App as AntdApp, Button, Drawer, Input, Select, Segmented, Switch, Table, Tag, Tooltip } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { Copy, RefreshCw, ScrollText, Search } from 'lucide-react'
@@ -25,17 +26,24 @@ const categoryLabels: Record<LogCategory, string> = {
   system: '系统',
 }
 
-type LevelFilter = LogLevel | 'all'
-
 export default function LogsPage() {
   const { message } = AntdApp.useApp()
   const { data: tasks = [] } = useMigrations()
-  const [level, setLevel] = useState<LevelFilter>('all')
-  const [taskId, setTaskId] = useState<string>('all')
+  const [params, setParams] = useSearchParams()
+  const requestedLevel = params.get('level')
+  const level: LogLevel | 'all' = requestedLevel && Object.hasOwn(levelMeta, requestedLevel) ? requestedLevel as LogLevel : 'all'
+  const taskId = params.get('taskId') || 'all'
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [autoRefresh, setAutoRefresh] = useState(true)
   const [selectedLog, setSelectedLog] = useState<ExecutionLog>()
+  const setFilter = (key: 'level' | 'taskId', value: string) => {
+    const next = new URLSearchParams(params)
+    if (value === 'all') next.delete(key)
+    else next.set(key, value)
+    setParams(next, { replace: true })
+    setSelectedLog(undefined)
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => setKeyword(keywordInput), 300)
@@ -84,7 +92,7 @@ export default function LogsPage() {
       key: 'task',
       width: 168,
       render: (_, record) => (
-        <span className="truncate text-2xs text-ink-2">{record.taskName ?? '—'}</span>
+        <span className="truncate text-2xs text-ink-2">{record.taskName || record.taskId || '—'}</span>
       ),
     },
     {
@@ -101,14 +109,24 @@ export default function LogsPage() {
         </span>
       ),
     },
+    {
+      title: '详情',
+      key: 'detail',
+      width: 80,
+      render: (_, record) => (
+        <Button size="small" type="link" onClick={() => setSelectedLog(record)}>查看</Button>
+      ),
+    },
   ]
 
   const copyDetail = async () => {
     if (!selectedLog) return
     const payload = [
       `[${dayjs(selectedLog.at).format('YYYY-MM-DD HH:mm:ss')}] ${levelMeta[selectedLog.level].label} ${selectedLog.message}`,
+      selectedLog.taskName && `任务：${selectedLog.taskName}`,
+      selectedLog.taskId && `任务 ID：${selectedLog.taskId}`,
       selectedLog.detail ?? '',
-    ].join('\n')
+    ].filter(Boolean).join('\n')
     try {
       await navigator.clipboard.writeText(payload.trim())
       message.success('日志详情已复制')
@@ -139,7 +157,7 @@ export default function LogsPage() {
             <Segmented
               size="small"
               value={level}
-              onChange={(value) => setLevel(value as LevelFilter)}
+              onChange={(value) => setFilter('level', String(value))}
               options={[
                 { label: '全部', value: 'all' },
                 { label: 'INFO', value: 'info' },
@@ -151,11 +169,13 @@ export default function LogsPage() {
             <Select
               size="small"
               value={taskId}
-              onChange={setTaskId}
+              onChange={(value) => setFilter('taskId', value)}
               className="w-[190px]"
               aria-label="按任务筛选日志"
               options={[
                 { value: 'all', label: '全部任务' },
+                ...(taskId !== 'all' && !tasks.some(task => task.id === taskId)
+                  ? [{ value: taskId, label: taskId }] : []),
                 ...tasks.map((task) => ({ value: task.id, label: task.name })),
               ]}
             />
@@ -166,7 +186,8 @@ export default function LogsPage() {
               size="small"
               className="w-[220px]"
               prefix={<Search size={12} className="text-ink-3" />}
-              placeholder="搜索日志内容或任务"
+              maxLength={200}
+              placeholder="表名、列名、错误码或运行编号"
               aria-label="搜索日志"
             />
           </div>
@@ -234,9 +255,14 @@ export default function LogsPage() {
         onClose={() => setSelectedLog(undefined)}
         styles={{ body: { padding: 16 } }}
         extra={
-          <Button size="small" icon={<Copy size={12} />} onClick={copyDetail}>
-            复制
-          </Button>
+          <div className="flex items-center gap-2">
+            {selectedLog?.taskId && selectedLog.taskId !== taskId && (
+              <Button size="small" onClick={() => setFilter('taskId', selectedLog.taskId!)}>筛选此任务</Button>
+            )}
+            <Button size="small" icon={<Copy size={12} />} onClick={copyDetail}>
+              复制完整日志
+            </Button>
+          </div>
         }
       >
         {selectedLog && (
@@ -246,11 +272,12 @@ export default function LogsPage() {
                 ['时间', dayjs(selectedLog.at).format('YYYY-MM-DD HH:mm:ss')],
                 ['级别', levelMeta[selectedLog.level].label],
                 ['分类', categoryLabels[selectedLog.category]],
-                ['任务', selectedLog.taskName ?? '—'],
+                ['任务', selectedLog.taskName || '—'],
+                ...(selectedLog.taskId ? [['任务 ID', selectedLog.taskId]] : []),
               ].map(([label, value]) => (
                 <div key={label}>
                   <div className="text-2xs text-ink-3">{label}</div>
-                  <div className="mono mt-0.5 truncate text-xs text-ink-2" title={value}>
+                  <div className="mono mt-0.5 select-text break-all text-xs text-ink-2">
                     {value}
                   </div>
                 </div>
@@ -279,8 +306,8 @@ export default function LogsPage() {
 
             {selectedLog.detail && (
               <div>
-                <div className="mb-1 text-2xs text-ink-3">堆栈 / 上下文</div>
-                <pre className="mono max-h-[320px] overflow-auto whitespace-pre-wrap break-all rounded-md border border-line bg-surface-2 p-3 text-2xs leading-5 text-ink-2">
+                <div className="mb-1 text-2xs text-ink-3">详细信息</div>
+                <pre className="mono select-text whitespace-pre-wrap break-all rounded-md border border-line bg-surface-2 p-3 text-xs leading-5 text-ink-2">
                   {selectedLog.detail}
                 </pre>
               </div>

@@ -1,8 +1,10 @@
-import { Alert, Button, Spin, Steps, Tag, Tooltip } from 'antd'
+import { Alert, App as AntdApp, Button, Spin, Steps, Tag, Tooltip } from 'antd'
+import { Link } from 'react-router-dom'
 import {
   Activity,
   ArrowRight,
   CircleAlert,
+  Copy,
   Clock3,
   Gauge,
   RefreshCw,
@@ -36,6 +38,7 @@ interface MigrationDetailPanelProps {
   actionPending?: MigrationAction
   onAction?: (action: MigrationAction) => void
   onRefresh: () => void
+  onEdit?: () => void
 }
 
 const eventLevelClass: Record<string, string> = {
@@ -52,7 +55,9 @@ export function MigrationDetailPanel({
   actionPending,
   onAction,
   onRefresh,
+  onEdit,
 }: MigrationDetailPanelProps) {
+  const { message } = AntdApp.useApp()
   if (loading && !detail) {
     return (
       <section className="panel flex min-h-[520px] items-center justify-center">
@@ -89,6 +94,29 @@ export function MigrationDetailPanel({
   }
 
   const { task, series, events } = detail
+  const editBlocked = task.queued || task.status === 'running' || task.status === 'paused'
+  const editUnavailable = task.version === undefined ||
+    task.tables.filter(table => table.customSql).length !== (detail.queries?.length ?? 0) ||
+    task.tables.filter(table => table.customWrite).length !== (detail.writes?.length ?? 0)
+  const failedTables = task.tables.filter(table => table.status === 'failed')
+    .map(table => `${table.schema}.${table.table}`).join('、')
+  const failure = task.errorMessage?.trim() || '此任务未记录具体错误，可查看该任务的错误日志。'
+  const errorLogs = new URLSearchParams({ taskId: task.id, level: 'error' })
+  const copyFailure = async () => {
+    const report = [
+      `任务：${task.name}（${task.id}）`,
+      `源库：${task.sourceName} → 目标库：${task.targetName}`,
+      task.finishedAt && `结束时间：${dayjs(task.finishedAt).format('YYYY-MM-DD HH:mm:ss')}`,
+      failedTables && `失败表：${failedTables}`,
+      failure,
+    ].filter(Boolean).join('\n')
+    try {
+      await navigator.clipboard.writeText(report)
+      message.success('故障信息已复制')
+    } catch {
+      message.error('复制失败，可手动选择错误文本')
+    }
+  }
   const actions = onAction
     ? availableActions(task.status).filter(
         (action) => (!task.queued || action !== 'start') && action !== task.requestedAction
@@ -111,9 +139,9 @@ export function MigrationDetailPanel({
               {task.id}
             </span>
             {task.retryCount > 0 && (
-              <Tooltip title="该任务执行过重试">
-                <span className="font-mono text-2xs text-warning">重试 ×{task.retryCount}</span>
-              </Tooltip>
+              <Link to={'/logs?' + errorLogs.toString()} className="text-xs">
+                已重试 {task.retryCount} 次 · 查看历史错误
+              </Link>
             )}
           </div>
           <div className="mt-1 flex items-center gap-1 truncate font-mono text-2xs text-ink-3">
@@ -127,6 +155,11 @@ export function MigrationDetailPanel({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {onEdit && (
+            <Tooltip title={editBlocked ? '请先取消运行，再编辑任务' : editUnavailable ? '请刷新以获取完整任务配置和版本' : undefined}>
+              <span><Button size="small" disabled={editBlocked || editUnavailable || Boolean(actionPending)} onClick={onEdit}>编辑任务</Button></span>
+            </Tooltip>
+          )}
           <Tooltip title="刷新进度">
             <Button
               type="text"
@@ -163,7 +196,18 @@ export function MigrationDetailPanel({
           type="error"
           showIcon
           message="迁移执行失败"
-          description={task.errorMessage ?? '未知错误'}
+          description={
+            <div className="space-y-2">
+              {failedTables && <p className="break-all text-xs">失败表：{failedTables}</p>}
+              <pre className="mono m-0 max-h-72 select-text overflow-auto whitespace-pre-wrap break-words text-xs leading-5">
+                {failure}
+              </pre>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button size="small" icon={<Copy size={12} />} onClick={copyFailure}>复制故障信息</Button>
+                <Link to={'/logs?' + errorLogs.toString()}>查看此任务的错误日志</Link>
+              </div>
+            </div>
+          }
         />
       )}
       {(task.queued || task.requestedAction) && (
@@ -298,7 +342,8 @@ export function MigrationDetailPanel({
               >
                 <span className="mono min-w-0 flex-1 truncate text-xs text-ink-2">
                   <span className="text-ink-3">{table.schema}.</span>
-                  {table.table}
+                  {table.table}{table.customSql && <Tag bordered={false} className="ml-1">SQL 目标</Tag>}
+                  {table.customWrite && <Tag bordered={false} className="ml-1">自定义写入</Tag>}
                 </span>
                 <span className="shrink-0 font-mono text-2xs text-ink-3">
                   {formatRows(table.copiedRows)} / {formatRows(table.estimatedRows)}
@@ -315,6 +360,28 @@ export function MigrationDetailPanel({
               </div>
             ))}
           </div>
+          {Boolean(detail.writes?.length) && (
+            <details className="mt-3 text-xs">
+              <summary className="cursor-pointer text-ink-2">目标库写入 SQL（{detail.writes?.length}）</summary>
+              {detail.writes?.map(write => (
+                <div key={write.targetTable} className="mt-2">
+                  <div className="text-ink-2">{write.targetTable}</div>
+                  <pre className="mono mt-1 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-2 p-2">{write.sql}</pre>
+                </div>
+              ))}
+            </details>
+          )}
+          {Boolean(detail.queries?.length) && (
+            <details className="mt-3 text-xs">
+              <summary className="cursor-pointer text-ink-2">自定义查询（{detail.queries?.length}）</summary>
+              {detail.queries?.map((query, index) => (
+                <div key={query.targetTable} className="mt-2">
+                  <div className="text-ink-2">SQL {index + 1} → {query.targetTable}</div>
+                  <pre className="mono mt-1 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-2 p-2">{query.sql}</pre>
+                </div>
+              ))}
+            </details>
+          )}
         </div>
 
         <div className="px-4 py-3">
@@ -332,7 +399,7 @@ export function MigrationDetailPanel({
                   className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${eventLevelClass[event.level]}`}
                 />
                 <span
-                  className={`min-w-0 text-xs leading-5 ${event.level === 'error' ? 'text-danger' : event.level === 'warn' ? 'text-warning' : 'text-ink-2'}`}
+                  className={`min-w-0 whitespace-pre-wrap break-words text-xs leading-5 ${event.level === 'error' ? 'text-danger' : event.level === 'warn' ? 'text-warning' : 'text-ink-2'}`}
                 >
                   {event.message}
                 </span>

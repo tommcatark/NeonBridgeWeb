@@ -19,6 +19,8 @@ interface RunValidationModalProps {
   onSubmit: (taskId: string, mode: ValidationMode) => void
 }
 
+const canValidate = (task: MigrationTask) => !task.tables.some(table => table.customSql || table.customWrite)
+
 export function RunValidationModal({
   open,
   submitting,
@@ -33,13 +35,14 @@ export function RunValidationModal({
 
   useEffect(() => {
     if (!open) return
-    setTaskId(defaultTaskId ?? tasks[0]?.id)
+    const eligible = tasks.filter(canValidate)
+    setTaskId(eligible.find(task => task.id === defaultTaskId)?.id ?? eligible[0]?.id)
     setMode('row_count')
     setError('')
   }, [open, defaultTaskId, tasks])
 
   const submit = () => {
-    if (!taskId) {
+    if (!taskId || !tasks.some(task => task.id === taskId && canValidate(task))) {
       setError('请选择需要校验的迁移任务')
       return
     }
@@ -76,7 +79,8 @@ export function RunValidationModal({
             aria-label="选择校验任务"
             options={tasks.map((task) => ({
               value: task.id,
-              label: `${task.name} · ${task.sourceName} → ${task.targetName}`,
+              label: `${task.name} · ${task.sourceName} → ${task.targetName}${canValidate(task) ? '' : '（含自定义 SQL，暂不支持整表校验）'}`,
+              disabled: !canValidate(task),
             }))}
             optionRender={(option) => {
               const task = tasks.find((item) => item.id === option.value)
@@ -127,7 +131,7 @@ export function RunValidationModal({
           showIcon
           icon={<ShieldCheck size={14} />}
           message="校验只读取任务所选的表"
-          description="请在迁移完成后执行。两端持续写入时，读取快照可能对应不同时间点。"
+          description="请在迁移完成后执行。含自定义 SQL 的任务暂不支持整表校验。两端持续写入时，读取快照可能对应不同时间点。"
         />
       </div>
     </Modal>

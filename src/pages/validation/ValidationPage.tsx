@@ -53,7 +53,7 @@ export default function ValidationPage() {
     <div className="flex min-h-full flex-col px-3 py-3 sm:px-5 sm:py-4">
       <PageHeader
         title="数据校验"
-        description="对比源库与 Neon 的行数、主键与内容差异，确认迁移结果可信"
+        description="对比源库与目标库的行数、主键与内容差异"
         actions={
           <>
             <Tooltip title="刷新校验记录">

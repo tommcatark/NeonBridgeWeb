@@ -35,7 +35,7 @@ function ConnectionChip({ label, connection }: { label: string; connection?: Dat
     <Tooltip
       title={
         connection
-          ? `${connection.name} · ${connection.host}（Mock 状态，未建立真实连接）`
+          ? `${connection.name} · ${connection.host}`
           : `${label}尚未选择，请在连接管理中设置`
       }
     >
@@ -126,7 +126,7 @@ export function TopBar() {
         <div className="hidden items-center gap-1.5 xl:flex">
           <ConnectionChip label="源库" connection={source} />
           <span className="text-2xs text-ink-3">→</span>
-          <ConnectionChip label="Neon" connection={target} />
+          <ConnectionChip label="目标库" connection={target} />
         </div>
 
         <Divider type="vertical" className="mx-1 hidden h-5 sm:block" />
@@ -136,7 +136,7 @@ export function TopBar() {
           size="small"
           icon={<Plus size={13} />}
           aria-label="新建迁移"
-          onClick={() => navigate('/migrations')}
+          onClick={() => navigate('/migrations?new=1')}
         >
           <span className="hidden sm:inline">新建迁移</span>
         </Button>

@@ -10,7 +10,7 @@ export interface SqlTab {
   execution?: QueryExecution
 }
 
-const DEFAULT_SQL = `-- PostgreSQL → Neon 迁移前检查
+const DEFAULT_SQL = `-- 数据库迁移前检查
 SELECT id, order_no, status, total_amount, created_at
 FROM public.orders
 ORDER BY created_at DESC
