@@ -27,8 +27,8 @@ const templates: Template[] = [
     detail: () => 'source.schema → target.schema 映射已写入元数据表，可继续执行数据同步。',
   },
   {
-    category: 'index',
-    message: (index) => `重建索引完成：idx_${['orders_customer_id', 'orders_created_at', 'customers_email'][index % 3]}`,
+    category: 'data',
+    message: (index) => `已写入 ${100 + index} 行`,
   },
   {
     category: 'validate',

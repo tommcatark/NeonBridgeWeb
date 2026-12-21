@@ -1,5 +1,6 @@
 import {
   Activity,
+  Brush,
   ArrowRightLeft,
   Database,
   DatabaseZap,
@@ -83,7 +84,14 @@ export const navigationGroups: NavGroup[] = [
         label: '迁移任务',
         path: '/migrations',
         icon: ArrowRightLeft,
-        description: '创建迁移任务、选择对象与执行策略',
+        description: '选择源表或查询，配置目标表、字段映射和写入策略',
+      },
+      {
+        key: 'cleaning',
+        label: '数据清洗',
+        path: '/cleaning',
+        icon: Brush,
+        description: '在一个数据库中预览并执行清洗 SQL',
       },
       {
         key: 'monitor',

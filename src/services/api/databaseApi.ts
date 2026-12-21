@@ -10,6 +10,19 @@ export function getCatalog(connectionId: string): Promise<DatabaseCatalog> {
     : apiClient.get<DatabaseCatalog>(`/connections/${connectionId}/catalog`, catalogTimeout)
 }
 
+type MigrationTables = {
+  connectionId: string
+  database: string
+  tables: Pick<DatabaseCatalog['tables'][number], 'schema' | 'name' | 'kind'>[]
+}
+
+export function getMigrationTables(connectionId: string): Promise<MigrationTables> {
+  if (apiConfig.databaseUseMock) return mockGetCatalog(connectionId)
+  return apiClient.get<MigrationTables>('/connections/' + encodeURIComponent(connectionId) + '/catalog', {
+    ...catalogTimeout, query: { tablesOnly: true },
+  })
+}
+
 export function getTableDetail(
   connectionId: string,
   schema: string,

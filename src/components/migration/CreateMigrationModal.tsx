@@ -1,591 +1,283 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Input,
-  Modal,
-  Radio,
-  Select,
-  Spin,
-  Steps,
-  Switch,
-  Tag,
-} from 'antd'
-import {
-  ArrowRight,
-  ArrowRightLeft,
-  CheckCircle2,
-  Database,
-  ListChecks,
-  Search,
-  Table2,
-} from 'lucide-react'
-import { EmptyState } from '@/components/common/EmptyState'
-import { useCatalog } from '@/hooks/useDatabase'
-import { apiConfig } from '@/services/api/client'
+import { useState } from 'react'
+import { Alert, Checkbox, Switch, Button, Input, InputNumber, Modal, Radio, Select, Steps } from 'antd'
+import { ArrowRightLeft } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { getMigrationTables } from '@/services/api/databaseApi'
+import type { DatabaseConnection } from '@/types/connection'
+import { apiClient, apiConfig } from '@/services/api/client'
 import { useSettings } from '@/hooks/useSettings'
 import { useConnections } from '@/hooks/useConnections'
 import { defaultConnectionPair } from '@/stores/useConnectionStore'
-import type { MigrationDraft, MigrationOptions, MigrationQuery, MigrationTaskDetail } from '@/types/migration'
-import { formatRows } from './migrationMeta'
+import type { MigrationDraft, MigrationTaskDetail, TableTransfer } from '@/types/migration'
 
-interface CreateMigrationModalProps {
+interface Props {
   open: boolean
   submitting: boolean
   defaultSourceId?: string
   defaultTargetId?: string
   editing?: MigrationTaskDetail
+  copying?: boolean
   onCancel: () => void
   onSubmit: (draft: MigrationDraft) => void
 }
 
-const stepItems = [
-  { title: '选择连接' },
-  { title: '选择对象' },
-  { title: '执行策略' },
+type Column = { name: string, type: string, generated: boolean, required: boolean, primary: boolean }
+type Pair = { source: Column[], target: Column[] }
+const strategies = [
+  { value: 'append', label: '追加' }, { value: 'skip', label: '跳过重复' },
+  { value: 'update', label: '更新重复' }, { value: 'truncate', label: '清空后写入' },
 ]
 
-export function CreateMigrationModal({
-  open,
-  submitting,
-  defaultSourceId,
-  defaultTargetId,
-  editing,
-  onCancel,
-  onSubmit,
-}: CreateMigrationModalProps) {
-  const { data: connections = [], isLoading: connectionsLoading } = useConnections()
-  const [step, setStep] = useState(0)
-  const [sourceId, setSourceId] = useState<string>()
-  const [targetId, setTargetId] = useState<string>()
-  const [selected, setSelected] = useState<string[]>([])
-  const [queries, setQueries] = useState<(MigrationQuery & { key: number })[]>([])
-  const [writes, setWrites] = useState<(MigrationQuery & { key: number })[]>([])
-  const destinations = [...new Set([...selected, ...queries.map(q => q.targetTable.trim()).filter(Boolean)])]
-  const nextDestination = destinations.find(name => !writes.some(w => w.targetTable === name))
-  const nextQueryKey = useRef(0)
-  const [keyword, setKeyword] = useState('')
-  const [name, setName] = useState('')
-  const mode = 'full' as const
-  const { data: settings } = useSettings()
-  const [selectedBatchSize, setBatchSize] = useState<number>()
-  const batchSize = selectedBatchSize ?? settings?.defaultBatchSize ?? 5000
-  const [truncateTarget, setTruncateTarget] = useState(false)
-  const [stepError, setStepError] = useState('')
+function qualified(value?: string) {
+  return Boolean(value && /^[^.]+\.[^.]+$/.test(value) && value !== 'public._neonbridge_migration_commits')
+}
 
-  const initialized = useRef(false)
-  const catalogQuery = useCatalog(open ? sourceId : undefined, 0)
-  const catalog = !catalogQuery.isFetching && !catalogQuery.isError && catalogQuery.data?.connectionId === sourceId
-    ? catalogQuery.data : undefined
-  const sourceConnection = connections.find((item) => item.id === sourceId)
-  const targetConnection = connections.find((item) => item.id === targetId)
-
-  useEffect(() => {
-    if (!open) {
-      initialized.current = false
-      setStep(0)
-      setSourceId(undefined)
-      setTargetId(undefined)
-      return
-    }
-    if (initialized.current || !connections.length) return
-    initialized.current = true
-    const pair = defaultConnectionPair(connections, defaultSourceId, defaultTargetId)
-    setStep(0)
-    setSourceId(editing?.task.sourceConnectionId ?? pair.activeSourceId)
-    setTargetId(editing?.task.targetConnectionId ?? pair.activeTargetId)
-    setSelected(editing?.task.tables.filter(table => !table.customSql).map(table => `${table.schema}.${table.table}`) ?? [])
-    setQueries((editing?.queries ?? []).map(query => ({ ...query, key: nextQueryKey.current++ })))
-    setWrites((editing?.writes ?? []).map(write => ({ ...write, key: nextQueryKey.current++ })))
-    setKeyword('')
-    setName(editing?.task.name ?? '')
-    setBatchSize(editing?.task.options.batchSize)
-    setTruncateTarget(editing?.task.options.truncateTarget ?? false)
-    setStepError('')
-  }, [open, defaultSourceId, defaultTargetId, connections, editing])
-
-  const changeDirection = (source?: string, target?: string) => {
-    if (source !== sourceId) {
-      if ((queries.length || writes.length) && !window.confirm('更换源库会移除表单中的查询、写入 SQL 和已选表，确定更换？')) return
-      setSelected([])
-      setQueries([])
-      setWrites([])
-      setKeyword('')
-    }
-    setSourceId(source)
-    setTargetId(target)
-    if (!editing) setName('')
-    setTruncateTarget(false)
-    setStepError('')
-  }
-
-  const availableTables = useMemo(() => (catalog?.tables ?? []).filter(table =>
-    table.kind === 'table' && !(table.schema === 'public' && table.name === '_neonbridge_migration_commits')
-  ), [catalog])
-
-  const tables = useMemo(
-    () =>
-      availableTables.filter(
-        (table) =>
-          `${table.schema}.${table.name} ${table.comment ?? ''}`
-            .toLowerCase()
-            .includes(keyword.trim().toLowerCase()),
-      ),
-    [availableTables, keyword],
-  )
-
-  const selectedRows = useMemo(
-    () =>
-      availableTables.filter(
-        (table) => selected.includes(`${table.schema}.${table.name}`),
-      ),
-    [availableTables, selected],
-  )
-
-  const selectedRowTotal = selectedRows.reduce((total, table) => total + table.estimatedRows, 0)
-  const allVisibleSelected = tables.length > 0 && tables.every((table) => selected.includes(`${table.schema}.${table.name}`))
-  const partiallySelected =
-    !allVisibleSelected && tables.some((table) => selected.includes(`${table.schema}.${table.name}`))
-
-  const toggleAll = () => {
-    const visibleKeys = tables.map((table) => `${table.schema}.${table.name}`)
-    if (allVisibleSelected) {
-      setSelected((current) => current.filter((key) => !visibleKeys.includes(key)))
-    } else {
-      setSelected((current) => Array.from(new Set([...current, ...visibleKeys])))
-    }
-  }
-
-  const changeQuery = (key: number, update: Partial<MigrationQuery>) =>
-    setQueries(current => current.map(item => item.key === key ? { ...item, ...update } : item))
-
-  const goNext = () => {
-    setStepError('')
-    if (!sourceConnection || !targetConnection) {
-      setStep(0)
-      setStepError('请选择源库与目标库连接')
-      return
-    }
-    if (sourceId === targetId || (sourceConnection.host.toLowerCase() === targetConnection.host.toLowerCase()
-      && sourceConnection.port === targetConnection.port && sourceConnection.database === targetConnection.database)) {
-      setStep(0)
-      setStepError('请选择两个不同的数据库')
-      return
-    }
-    if (step === 0) {
-      setStep(1)
-      return
-    }
-    if (selected.length && (!catalog || selectedRows.length !== selected.length)) {
-      setStep(1)
-      setStepError('请根据当前源库目录重新选择迁移表')
-      return
-    }
-    if (!selected.length && !queries.length) {
-      setStep(1)
-      setStepError('请选择迁移表或添加自定义 SQL')
-      return
-    }
-    const targets = new Set(selected)
-    const queryPlans = queries.map(({ targetTable, sql }) => ({ targetTable: targetTable.trim(), sql: sql.trim() }))
-    for (const [index, query] of queryPlans.entries()) {
-      const parts = query.targetTable.split('.')
-      let problem = ''
-      if (parts.length !== 2 || parts.some(part => !part.trim())) problem = '请填写 schema.table 格式的目标表'
-      else if (query.targetTable === 'public._neonbridge_migration_commits') problem = '目标表是内部检查点表'
-      else if (targets.has(query.targetTable)) problem = '目标表重复，每张目标表只能写入一次'
-      else if (!query.sql) problem = '请输入只读查询'
-      if (problem) {
-        setStep(1)
-        setStepError(`SQL ${index + 1}：${problem}`)
-        return
-      }
-      targets.add(query.targetTable)
-    }
-    for (const write of writes) {
-      if (!targets.delete(write.targetTable) || !write.sql.trim()) {
-        setStep(1)
-        setStepError('请选择已配置且不重复的目标表，并填写 INSERT。使用自动写入时请移除对应配置。')
-        return
-      }
-    }
-    if (step === 1) {
-      if (!name.trim()) {
-        setName(`${sourceConnection?.name ?? '源库'} → ${targetConnection?.name ?? '目标库'} 迁移`)
-      }
-      setStep(2)
-      return
-    }
-    if (!name.trim()) {
-      setStepError('请输入任务名称')
-      return
-    }
-    const options: MigrationOptions = {
-      concurrency: 1,
-      batchSize,
-      truncateTarget,
-      createIndexes: false,
-    }
-    onSubmit({
-      name: name.trim(),
-      sourceConnectionId: sourceConnection.id,
-      targetConnectionId: targetConnection.id,
-      mode,
-      tables: selected,
-      queries: queryPlans,
-      writes: writes.map(({ targetTable, sql }) => ({ targetTable, sql: sql.trim() })),
-      options,
-    })
-  }
-
-  const footer = [
-    <Button key="cancel" onClick={onCancel} disabled={submitting}>
-      取消
-    </Button>,
-    step > 0 ? (
-      <Button
-        key="prev"
-        onClick={() => {
-          setStepError('')
-          setStep((current) => current - 1)
-        }}
-        disabled={submitting}
-      >
-        上一步
+function TablePicker({ connection, title, value, change }: {
+  connection?: DatabaseConnection, title: string, value?: string, change: (value: string) => void
+}) {
+  const [manual, setManual] = useState(false)
+  const catalog = useQuery({
+    queryKey: ['migration-tables', connection?.id, connection?.host, connection?.port, connection?.database, connection?.username],
+    queryFn: () => getMigrationTables(connection!.id),
+    enabled: Boolean(connection),
+    retry: false, // The server retries Neon logins within a single 30-second window.
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  })
+  const options = (catalog.data?.tables ?? [])
+    .filter(t => t.kind === 'table' && !(t.schema === 'public' && t.name === '_neonbridge_migration_commits'))
+    .map(t => ({ value: t.schema + '.' + t.name }))
+  const loading = catalog.isFetching
+  const failure = catalog.error && (catalog.error.name === 'AbortError'
+    ? '读取表名超时，请检查网络和代理后重试。' : catalog.error.message)
+  const empty = !loading && !failure && catalog.isSuccess && !options.length
+  const hint = loading ? '正在读取表名…' : failure ? '表名读取失败，请重试或手动输入' :
+    empty ? '当前库没有可选的表' : '没有匹配的表'
+  return <div>
+    <div className="mb-1 flex flex-wrap items-center gap-2">
+      <strong>{title}</strong>
+      <span className="text-xs text-ink-3">{connection?.name} / {connection?.database}</span>
+      <Button type="link" size="small" className="ml-auto" onClick={() => setManual(!manual)}>
+        {manual ? '从列表选择' : '手动输入'}
       </Button>
-    ) : null,
-    <Button key="next" type="primary" loading={submitting} onClick={goNext}>
-      {step === 2 ? (editing ? '保存修改' : '创建迁移任务') : '下一步'}
-    </Button>,
-  ]
+      <Button size="small" disabled={loading || !connection} onClick={() => catalog.refetch()}>
+        {failure ? '重试' : '刷新表名'}
+      </Button>
+    </div>
+    {manual ? <Input autoFocus aria-label={title + '名称'} value={value ?? ''} placeholder="例如 zhiyu.document"
+      onChange={e => change(e.target.value.trim())} /> :
+      <Select showSearch allowClear aria-label={title} className="w-full" loading={loading} value={value}
+        notFoundContent={<div role="status" className="p-2 text-sm text-ink-3">{hint}</div>}
+        onChange={change} placeholder={loading && !options.length ? '正在读取表名…' : '搜索 schema.table'} options={options} />}
+    {loading && <p role="status" className="mt-1 text-xs text-ink-3">
+      {connection?.engine === 'neon' ? '正在读取 Neon 表名，连接可能需要 30 秒。' : '正在读取表名…'}
+    </p>}
+    {!loading && failure && <Alert type="error" showIcon message={title + '读取失败 · ' + failure}
+      description="可以重试，或手动输入 schema.table 后读取字段。" />}
+    {empty && <p className="mt-1 text-xs text-ink-3">当前库没有可选的表，请核对数据库名和账号权限。</p>}
+    {manual && value && !qualified(value) && <p className="mt-1 text-xs text-warning">请输入完整的 schema.table</p>}
+  </div>
+}
 
-  return (
-    <Modal
-      title={editing ? '编辑迁移任务' : '新建迁移任务'}
-      open={open}
-      width={780}
-      style={{ top: 24 }}
-      styles={{ body: { maxHeight: 'calc(100vh - 200px)', overflowY: 'auto' } }}
-      onCancel={() => { if (!submitting) onCancel() }}
-      destroyOnHidden
-      maskClosable={!submitting}
-      footer={footer}
-    >
-      <Steps size="small" current={step} items={stepItems} className="mb-4 mt-1" />
+export function CreateMigrationModal(props: Props) {
+  const { data, isLoading, error } = useConnections()
+  if (!props.open) return null
+  if (!data?.length) return <Modal open onCancel={props.onCancel} footer={null} title="单表迁移">
+    {isLoading ? '正在读取连接…' : error?.message ?? '请先配置两个数据库连接'}
+  </Modal>
+  const pair = defaultConnectionPair(data, props.defaultSourceId, props.defaultTargetId)
+  return <Editor {...props} defaultSourceId={pair.activeSourceId} defaultTargetId={pair.activeTargetId} />
+}
 
-      {stepError && (
-        <Alert className="mb-3" type="warning" showIcon message={stepError} />
-      )}
+function Editor({ submitting, editing, copying, defaultSourceId, defaultTargetId, onSubmit, onCancel }: Props) {
+  const { data: connections = [] } = useConnections()
+  const { data: settings } = useSettings()
+  const task = editing?.task
+  const saved = editing?.transfer
+  const old = task?.tables[0]
+  const fallback = old && old.schema + '.' + old.table
+  const [step, setStep] = useState(0)
+  const [name, setName] = useState(task?.name ?? '')
+  const [from, setFrom] = useState(task?.sourceConnectionId ?? defaultSourceId)
+  const [to, setTo] = useState(task?.targetConnectionId ?? defaultTargetId)
+  const [clean, setClean] = useState(Boolean(editing?.cleaning))
+  const [cleanId, setCleanId] = useState(editing?.cleaning?.connectionId ?? to)
+  const [cleanSql, setCleanSql] = useState(editing?.cleaning?.sql ?? '')
+  const [confirmed, setConfirmed] = useState(false)
+  const cleaningDb = connections.find(c => c.id === cleanId)
+  const cleaningLabel = cleaningDb ? cleaningDb.name + ' / ' + cleaningDb.database : ''
+  const cleaningReady = !clean || (cleaningDb && cleanSql.trim() && confirmed)
+  const [source, setSource] = useState(saved?.sourceTable ?? (old?.customSql ? undefined : fallback))
+  const [target, setTarget] = useState(saved?.targetTable ?? fallback)
+  const [sql, setSql] = useState(saved?.query ?? editing?.queries?.[0]?.sql ?? '')
+  const [custom, setCustom] = useState(Boolean(sql))
+  const [batch, setBatch] = useState<number | null | undefined>(task?.options.batchSize)
+  const batchSize = batch === undefined ? settings?.defaultBatchSize ?? 5000 : batch
+  const [strategy, setStrategy] = useState<TableTransfer['strategy']>(saved?.strategy ?? (task?.options.truncateTarget ? 'truncate' : 'append'))
+  const [keys, setKeys] = useState(saved?.conflictColumns ?? [])
+  const [columns, setColumns] = useState<Pair>()
+  const [map, setMap] = useState(new Map(saved?.mappings.map(m => [m.source, m.target])))
+  const [manual, setManual] = useState(Boolean(saved))
+  const [error, setError] = useState('')
+  const [reading, setReading] = useState(false)
+  const busy = submitting || reading
+  const a = connections.find(c => c.id === from)
+  const b = connections.find(c => c.id === to)
+  const distinct = a && b && (a.database !== b.database || a.port !== b.port || a.host.toLowerCase() !== b.host.toLowerCase())
+  const choices = connections.map(c => ({ value: c.id, label: c.name + ' · ' + c.database }))
+  const conflict = strategy === 'skip' || strategy === 'update'
+  const mappings = [...map].map(([source, target]) => ({ source, target }))
+  const mapped = mappings.map(m => m.target)
+  const missing = columns?.target.filter(c => c.required && !mapped.includes(c.name))
+  const issue = !map.size ? '请至少映射一个字段'
+    : missing?.length ? '以下目标字段没有默认值，必须映射：' + missing.map(c => c.name).join('、')
+    : conflict && !keys.length ? '请选择目标表主键或一组唯一字段'
+    : strategy === 'update' && keys.length === map.size ? '请至少映射一个可更新的非冲突字段'
+    : !batchSize || batchSize > 100000 || batchSize < 1 || !Number.isInteger(batchSize) ? '批大小应为 1 到 100000 的整数' : ''
 
-      {step === 0 && (
+  function reset() {
+    setManual(false)
+    setColumns(undefined)
+    setError('')
+    setKeys([])
+    setStrategy('append')
+  }
+  function direction(left?: string, right?: string) {
+    if (left !== from) { setSource(undefined); setSql('') }
+    if (right !== to) setTarget(undefined)
+    setFrom(left)
+    setTo(right)
+    if (right !== to) setCleanId(right)
+    setConfirmed(false)
+    reset()
+  }
+  async function read() {
+    setReading(true)
+    setError('')
+    try {
+      const fields = (body: object) => apiClient.post<Column[]>('/migrations/columns', body, { timeoutMs: 90000 })
+      const [left, right] = await Promise.all([
+        fields({ connectionId: from, ...(custom ? { query: sql.trim() } : { table: source }) }),
+        fields({ connectionId: to, table: target }),
+      ])
+      const writable = right.filter(c => !c.generated)
+      const auto = new Map<string, string>()
+      for (const c of left) {
+        const dest = manual ? map.get(c.name) : c.name
+        if (dest && writable.some(r => r.name === dest)) auto.set(c.name, dest)
+      }
+      if (manual && auto.size !== map.size) throw new Error('字段已变更，请重新按同名匹配并检查映射。')
+      setColumns({ source: left, target: writable })
+      setMap(auto)
+      setManual(true)
+      setStep(2)
+    } catch (e) { setError((e as Error).message) }
+    finally { setReading(false) }
+  }
+  function next() {
+    if (step === 0) return setStep(1)
+    if (step === 1) return read()
+    if (step === 2 && !issue) return setStep(3)
+    if (step !== 3 || !from || !to || !target || issue || !batchSize || !cleaningReady) return
+    onSubmit({ name: name.trim(), sourceConnectionId: from, targetConnectionId: to, mode: 'full', tables: [],
+      cleaning: clean ? { connectionId: cleanId!, sql: cleanSql, confirmed } : undefined,
+      transfer: { sourceTable: custom ? null : source, query: custom ? sql.trim() : null, targetTable: target,
+        strategy, mappings, conflictColumns: conflict ? keys : [] },
+      options: { concurrency: 1, batchSize, truncateTarget: strategy === 'truncate', createIndexes: false } })
+  }
+  const disabled = busy || (step === 0 ? !name.trim() || !distinct
+    : step === 1 ? !qualified(target) || !(custom ? sql.trim() : qualified(source)) : Boolean(issue) || (step === 3 && !cleaningReady))
+  return <Modal open width={820} title={copying ? '复制迁移任务' : editing ? '编辑单表迁移' : '新建单表迁移'}
+    closable={!busy} maskClosable={false} keyboard={!busy} onCancel={onCancel}
+    footer={<div className="flex justify-end gap-2">
+      <Button disabled={busy} onClick={onCancel}>取消</Button>
+      {step > 0 && <Button disabled={busy} onClick={() => { setError(''); setStep(step - 1) }}>上一步</Button>}
+      <Button type="primary" disabled={disabled} loading={busy} onClick={next}>
+        {step === 0 ? '下一步' : step === 1 ? '读取字段' : step === 2 ? '下一步' : copying ? '创建副本' : editing ? '保存修改' : '创建任务'}
+      </Button>
+    </div>}>
+    <Steps size="small" current={step} items={['选择连接','选择表','字段映射与写入','数据清洗（可选）'].map(title => ({ title }))} />
+    <fieldset inert={busy} disabled={busy} className="mt-5 min-w-0 space-y-4" style={{ maxHeight: '62vh', overflow: 'auto', padding: 2 }}>
+      {step === 0 && <>
+        <Input placeholder="任务名称" aria-label="任务名称" maxLength={255} value={name} onChange={e => setName(e.target.value)} />
+        <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr]">
+          <div>源库（读取）<Select className="w-full" aria-label="源库" options={choices} value={from}
+            onChange={v => direction(v, v === to ? from : to)} /></div>
+          <Button onClick={() => direction(to, from)} icon={<ArrowRightLeft size={14} />}>交换方向</Button>
+          <div>目标库（写入）<Select className="w-full" aria-label="目标库" options={choices.filter(c => c.value !== from)}
+            value={to} onChange={v => direction(from, v)} /></div>
+        </div>
+        {!distinct && <Alert type="warning" message="请选择两个不同的数据库" />}
+        {apiConfig.connectionsUseMock && <Alert type="warning" message="当前使用模拟连接，请切换到真实连接后读取字段。" />}
+        <p className="text-ink-3">每次迁移一张表。更换连接会重置映射和写入策略，切换源库还会清空源查询。</p>
+      </>}
+      {step === 1 && <>
+        <Radio.Group disabled={busy} value={custom} onChange={e => { reset(); setCustom(e.target.value) }}
+          options={[{ value: false, label: '选择源表' }, { value: true, label: '自定义源库查询' }]} />
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs text-ink-2">源库（读取）</label>
-              <Select
-                value={sourceId}
-                loading={connectionsLoading}
-                onChange={(value) => changeDirection(value, value === targetId ? sourceId : targetId)}
-                className="w-full"
-                aria-label="选择源库连接"
-                placeholder="选择源库连接"
-                options={connections.map((connection) => ({
-                  value: connection.id,
-                  label: `${connection.name} · ${connection.database}`,
-                }))}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-ink-2">目标库（写入）</label>
-              <Select
-                value={targetId}
-                loading={connectionsLoading}
-                onChange={(value) => changeDirection(sourceId, value)}
-                className="w-full"
-                aria-label="选择目标库连接"
-                placeholder="选择目标库连接"
-                options={connections
-                  .filter((connection) => connection.id !== sourceId)
-                  .map((connection) => ({
-                    value: connection.id,
-                    label: `${connection.name} · ${connection.database}`,
-                  }))}
-              />
-            </div>
-          </div>
-
-          <div className="rounded-md border border-line bg-surface-2/50 p-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
-              <Database size={14} className="text-accent" />
-              <span className="mono">{sourceConnection?.name ?? '未选择源库'}</span>
-              <ArrowRight size={12} className="text-ink-3" />
-              <span className="mono">{targetConnection?.name ?? '未选择目标库'}</span>
-              <Button size="small" icon={<ArrowRightLeft size={13} />} disabled={!sourceConnection || !targetConnection}
-                onClick={() => changeDirection(targetId, sourceId)}>
-                交换方向
-              </Button>
-            </div>
-            <p className="mt-1.5 text-2xs leading-5 text-ink-3">
-              {apiConfig.connectionsUseMock ? '当前使用模拟连接。' : ''}
-              交换方向或更换源库会清除选表与自定义查询。更换连接后默认保留目标表数据。
-            </p>
-          </div>
+          {custom ? <Input.TextArea value={sql} rows={5} maxLength={65000} className="font-mono"
+            placeholder="SELECT id, title AS name FROM public.document" onChange={e => { reset(); setSql(e.target.value) }} />
+            : <TablePicker key={from} connection={a} title="源表" value={source} change={v => { reset(); setSource(v) }} />}
+          <TablePicker key={to} connection={b} title="目标表" value={target} change={v => { reset(); setTarget(v) }} />
         </div>
-      )}
-
-      {step === 1 && (
-        <div>
-          <p className="mb-2 text-xs text-ink-3">可选整表、自定义 SQL，或同时配置两者。整表先复制，查询按下方顺序执行。</p>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <Input
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              allowClear
-              size="small"
-              className="max-w-[240px]"
-              prefix={<Search size={12} className="text-ink-3" />}
-              placeholder="搜索表名或注释"
-              aria-label="搜索迁移对象"
-            />
-            <div className="flex items-center gap-2 text-xs text-ink-3">
-              <Checkbox
-                checked={allVisibleSelected}
-                indeterminate={partiallySelected}
-                onChange={toggleAll}
-              >
-                全选当前列表
-              </Checkbox>
-              <span className="font-mono">
-                已选 {selected.length} 张表 · {formatRows(selectedRowTotal)} 行
-              </span>
-              {selected.length > 0 && <Button size="small" onClick={() => setSelected([])}>清除选表</Button>}
-            </div>
-          </div>
-
-          <div className="h-[300px] overflow-y-auto rounded-md border border-line">
-            {catalogQuery.isFetching ? (
-              <div className="flex h-full items-center justify-center">
-                <Spin size="small" tip="正在读取源库对象">
-                  <div className="h-16 w-40" />
-                </Spin>
-              </div>
-            ) : catalogQuery.error ? (
-              <EmptyState
-                icon={Database}
-                title="无法读取源库对象"
-                description={catalogQuery.error.message}
-              />
-            ) : tables.length === 0 ? (
-              <EmptyState
-                icon={Table2}
-                title="没有可迁移的表"
-                description="当前连接没有返回表对象，或搜索条件没有匹配结果"
-              />
-            ) : (
-              <div className="divide-y divide-line">
-                {tables.map((table) => {
-                  const key = `${table.schema}.${table.name}`
-                  return (
-                    <label
-                      key={key}
-                      className="flex cursor-pointer items-center gap-2.5 px-3 py-2 transition-colors hover:bg-hover"
-                    >
-                      <Checkbox
-                        checked={selected.includes(key)}
-                        onChange={(event) =>
-                          setSelected((current) =>
-                            event.target.checked
-                              ? [...current, key]
-                              : current.filter((item) => item !== key),
-                          )
-                        }
-                      />
-                      <span className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="mono truncate text-xs text-ink">
-                          <span className="text-ink-3">{table.schema}.</span>
-                          {table.name}
-                        </span>
-                        {table.comment && (
-                          <span className="hidden truncate text-2xs text-ink-3 sm:inline">
-                            {table.comment}
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 font-mono text-2xs text-ink-3">
-                        {formatRows(table.estimatedRows)} 行 · {table.sizePretty}
-                      </span>
-                    </label>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-          <p className="mt-2 text-2xs text-ink-3">
-            整表复制仅列出普通表。查询可以读取视图，查询结果行数在提交后统计。
-          </p>
-          <div className="mt-4 flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-2">源库查询 SQL</span>
-            <Button size="small" onClick={() => {
-              const entry = { key: nextQueryKey.current++, targetTable: '', sql: '' }
-              setQueries(current => [...current, entry])
-            }}>添加 SQL</Button>
-          </div>
-          <p className="my-2 text-2xs text-ink-3">每项执行一条只读 SELECT 或 WITH 查询。默认按列名写入，也可在下方单独配置 INSERT。</p>
-          {queries.map((query, index) => (
-            <div key={query.key} className="mt-2 space-y-2 rounded-md border border-line p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium">SQL {index + 1}</span>
-                <div className="flex gap-2">
-                  {index > 0 && <Button size="small" onClick={() => {
-                    setQueries(current => {
-                      const next = [...current]
-                      const [moving] = next.splice(index, 1)
-                      next.splice(index - 1, 0, moving)
-                      return next
-                    })
-                  }}>上移</Button>}
-                  <Button size="small" onClick={() => setQueries(current => current.filter(item => item.key !== query.key))}>移除</Button>
-                </div>
-              </div>
-              <Input value={query.targetTable} aria-label={`SQL ${index + 1} 目标表`} placeholder="目标表，例如 public.orders"
-                onChange={e => changeQuery(query.key, { targetTable: e.target.value })} />
-              <Input.TextArea value={query.sql} aria-label={`SQL ${index + 1} 查询`} rows={4} maxLength={65000} spellCheck={false} className="font-mono"
-                placeholder="SELECT id, total AS amount FROM public.orders"
-                onChange={e => changeQuery(query.key, { sql: e.target.value })} />
-            </div>
-          ))}
-          <div className="mt-4 flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-2">目标库写入 SQL（可选）</span>
-            <Button size="small" disabled={!nextDestination} onClick={() => {
-              if (!nextDestination) return
-              const item = { key: nextQueryKey.current++, targetTable: nextDestination, sql: '' }
-              setWrites(current => [...current, item])
-            }}>添加写入 SQL</Button>
-          </div>
-          <p className="my-2 text-2xs text-ink-3">先选整表或填写查询的目标表。每行执行一次 INSERT，使用 :列名 引用源列或查询别名，可用 ON CONFLICT 处理重复记录。</p>
-          {writes.map((write, index) => (
-            <div key={write.key} className="mt-2 space-y-2 rounded-md border border-line p-3">
-              <div className="flex items-center gap-2">
-                <Select aria-label={`写入目标表 ${index + 1}`} value={write.targetTable} className="min-w-0 flex-1"
-                  status={destinations.includes(write.targetTable) ? undefined : 'error'}
-                  options={destinations.map(value => ({ value, label: value, disabled: writes.some(w => w.key !== write.key && w.targetTable === value) }))}
-                  onChange={targetTable => setWrites(current => current.map(w => w.key === write.key ? { ...w, targetTable } : w))} />
-                <Button size="small" onClick={() => setWrites(current => current.filter(w => w.key !== write.key))}>移除写入 SQL</Button>
-              </div>
-              <Input.TextArea aria-label={`写入 SQL ${index + 1}`} value={write.sql} rows={5} maxLength={65000}
-                spellCheck={false} className="font-mono"
-                placeholder={`INSERT INTO ${write.targetTable} (id, name)\nVALUES (:id, :name)\nON CONFLICT (id) DO NOTHING`}
-                onChange={e => {
-                  const sql = e.target.value
-                  setWrites(current => current.map(w => w.key === write.key ? { ...w, sql } : w))
-                }} />
-            </div>
-          ))}
+        <p className="text-ink-3">目标表需要提前建好。源查询支持一条 SELECT 或 WITH，结果列名不能重复。</p>
+        {error && <Alert type="error" message={error} action={<Button onClick={reset}>重置映射</Button>} />}
+      </>}
+      {step === 2 && columns && <>
+        <div className="text-sm">{a?.name} / {custom ? '源查询' : source} → {b?.name} / {target} · 已映射 {map.size} / {columns.source.length}</div>
+        <div className="space-y-2 rounded-md border border-line p-3">
+          <div className="grid grid-cols-2 text-xs text-ink-3"><span>源字段和类型</span><span>目标字段和类型 · * 必填 · 计算列自动排除</span></div>
+          {columns.source.map(c => <div key={c.name} className="grid grid-cols-2 items-center">
+            <span className="break-all">{c.name} <small className="text-ink-3">{c.type}</small></span>
+            <Select aria-label={c.name + ' 的目标字段'} allowClear showSearch optionFilterProp="label" placeholder="忽略此字段"
+              value={map.get(c.name)} onChange={v => {
+                const updated = new Map(map)
+                if (v) updated.set(c.name, v)
+                else updated.delete(c.name)
+                setMap(updated)
+                setKeys(keys.filter(k => [...updated.values()].includes(k)))
+              }} options={columns.target.map(r => ({ value: r.name,
+                label: r.name + ' · ' + r.type + (r.primary ? ' 主键' : '') + (r.required ? ' *' : ''),
+                disabled: mapped.includes(r.name) && r.name !== map.get(c.name) }))} />
+          </div>)}
         </div>
-      )}
-
-      {step === 2 && (
-        <div className="space-y-3">
-          <div>
-            <label className="mb-1 block text-xs text-ink-2">任务名称</label>
-            <Input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={64}
-              placeholder="例如 orders 核心库迁移"
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
-            <div>
-              <label className="mb-1 block text-xs text-ink-2">迁移模式</label>
-              <Radio.Group
-                value={mode}
-                optionType="button"
-                buttonStyle="solid"
-                className="w-full"
-                options={[
-                  { label: '全量迁移', value: 'full' },
-                  { label: '增量同步', value: 'incremental', disabled: true },
-                ]}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-ink-2">批量大小</label>
-              <Select
-                value={batchSize}
-                onChange={setBatchSize}
-                className="w-full"
-                aria-label="批量大小"
-                options={[1000, 2000, 5000, 10000, 20000].map((value) => ({
-                  value,
-                  label: `${value.toLocaleString('zh-CN')} 行/批`,
-                }))}
-              />
-            </div>
-          </div>
-
-          <div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-ink-2">目标端写入前清空表</span>
-                <Switch checked={truncateTarget} onChange={setTruncateTarget} size="small" />
-              </div>
-          </div>
-
-          <div className="rounded-md border border-line bg-surface-2/50 p-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-ink-2">
-              <ListChecks size={14} className="text-accent" />
-              任务摘要
-            </div>
-            <div className="mt-2 space-y-1.5 text-2xs text-ink-3">
-              <div className="flex justify-between gap-3">
-                <span>迁移路径</span>
-                <span className="mono truncate text-ink-2">
-                  {sourceConnection?.name} → {targetConnection?.name}
-                </span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span>迁移对象</span>
-                <span className="mono text-ink-2">
-                  {selected.length} 张整表 · {queries.length} 条查询 · {writes.length} 条自定义写入
-                </span>
-              </div>
-              <div className="flex justify-between gap-3">
-                <span>执行策略</span>
-                <span className="text-ink-2">
-                  全量迁移 ·{' '}
-                  {batchSize.toLocaleString('zh-CN')} 行/批
-                </span>
-              </div>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {selectedRows.slice(0, 6).map((table) => (
-                <Tag key={`${table.schema}.${table.name}`} bordered={false} className="!m-0 !text-2xs">
-                  {table.schema}.{table.name}
-                </Tag>
-              ))}
-              {selectedRows.length > 6 && (
-                <span className="text-2xs text-ink-3">等 {selectedRows.length} 个对象</span>
-              )}
-              {queries.map((query, i) => <Tag key={query.key}>SQL {i + 1} → {query.targetTable.trim()}</Tag>)}
-              {writes.map(write => <Tag key={write.key}>自定义写入 → {write.targetTable}</Tag>)}
-            </div>
-          </div>
-
-          <Alert
-            type="warning"
-            showIcon
-            icon={<CheckCircle2 size={14} />}
-            message="保存迁移任务配置"
-            description={(editing ? '保存后任务回到待启动，已写入的数据保留。' : '')
-              + (truncateTarget
-                ? '启动后会先清空各目标表，再写入数据。'
-                : '启动后会追加数据，重新运行可能重复写入或触发唯一约束。')
-              + '请先建好兼容的目标表和索引。'}
-          />
+        <div className="flex flex-wrap items-center gap-3">
+          <Radio.Group optionType="button" value={strategy} options={strategies} onChange={e => setStrategy(e.target.value)} />
+          批大小 <InputNumber value={batchSize} min={1} max={100000} precision={0} onChange={setBatch} />
         </div>
-      )}
-    </Modal>
-  )
+        {conflict && <Select mode="multiple" className="w-full" aria-label="冲突字段" placeholder="选择目标表主键或一组唯一字段"
+          value={keys} onChange={setKeys} options={mapped.map(value => ({ value }))} />}
+        {strategy === 'truncate' && <Alert type="warning" message="启动后将清空目标表，即使源数据为空。" />}
+        {strategy === 'update' && <Alert type="warning" message="匹配到已有行时，将覆盖已映射的非冲突字段。" />}
+        {issue && <Alert type="warning" message={issue} />}
+      </>}
+      {step === 3 && <>
+        <div className="rounded-md border border-line p-3 text-sm">
+          {a?.name} / {custom ? '源查询' : source} → {b?.name} / {target} · {map.size} 个字段 · {strategies.find(s => s.value === strategy)?.label}
+        </div>
+        <div className="flex items-center gap-3">
+          <Switch aria-label="启用自动清洗" checked={clean} onChange={v => { setClean(v); setConfirmed(false) }} />
+          <strong>迁移成功后自动清洗</strong>
+        </div>
+        {!clean && <p className="text-sm text-ink-3">当前只迁移数据。保存后可多次执行，也可以在编辑任务时开启清洗。</p>}
+        {clean && <>
+          <div>清洗数据库
+            <Select aria-label="清洗数据库" className="mt-1 w-full" options={choices} value={cleanId}
+              onChange={id => { setCleanId(id); setConfirmed(false) }} />
+          </div>
+          <div>清洗 SQL · 支持 UPDATE、DELETE、INSERT，最多 50 条
+            <Input.TextArea aria-label="迁移后清洗 SQL" className="mt-1 font-mono" rows={6} maxLength={65000}
+              placeholder="UPDATE public.document SET title = trim(title) WHERE title <> trim(title);"
+              value={cleanSql} onChange={e => { setCleanSql(e.target.value); setConfirmed(false) }} />
+          </div>
+          <Alert type="warning" showIcon message={cleanId === from ? '你选择了源库，清洗会直接修改源数据' :
+            cleanId === to ? '将修改目标库中的数据' : '将修改另一个数据库中的数据'}
+            description="各条语句按顺序执行，失败会回滚整组清洗。已迁移的数据保留，可单独重试清洗。请确保 SQL 可以重复执行。" />
+          <Checkbox checked={confirmed} disabled={!cleaningDb || !cleanSql.trim()} onChange={e => setConfirmed(e.target.checked)}>
+            我确认每次迁移成功后，自动在「{cleaningLabel}」执行以上 SQL
+          </Checkbox>
+        </>}
+      </>}
+    </fieldset>
+  </Modal>
 }

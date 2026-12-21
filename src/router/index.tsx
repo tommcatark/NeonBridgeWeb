@@ -4,6 +4,7 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import DashboardPage from '@/pages/dashboard/DashboardPage'
 import ConnectionsPage from '@/pages/connections/ConnectionsPage'
 import DatabaseBrowserPage from '@/pages/database/DatabaseBrowserPage'
+import CleaningPage from '@/pages/cleaning/CleaningPage'
 import DataOperationsPage from '@/pages/data-operations/DataOperationsPage'
 import MigrationsPage from '@/pages/migrations/MigrationsPage'
 import MonitoringPage from '@/pages/monitoring/MonitoringPage'
@@ -22,6 +23,7 @@ export const router = createBrowserRouter([
       { index: true, element: <DashboardPage /> },
       { path: 'connections', element: <ConnectionsPage /> },
       { path: 'browser', element: <DatabaseBrowserPage /> },
+      { path: 'cleaning', element: <CleaningPage /> },
       { path: 'data-operations', element: <DataOperationsPage /> },
       {
         path: 'sql',

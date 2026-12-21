@@ -17,7 +17,7 @@ import { MigrationDetailPanel } from '@/components/migration/MigrationDetailPane
 import { EmptyState } from '@/components/common/EmptyState'
 import { CreateMigrationModal } from '@/components/migration/CreateMigrationModal'
 import { MigrationTaskTable } from '@/components/migration/MigrationTaskTable'
-import { actionMeta } from '@/components/migration/migrationMeta'
+import { actionMeta, actionWarning } from '@/components/migration/migrationMeta'
 import { useMigrationDetail, useMigrationMutations, useMigrations } from '@/hooks/useMigrations'
 import { useConnectionStore } from '@/stores/useConnectionStore'
 import type { MigrationAction, MigrationDraft, MigrationTask, MigrationTaskDetail } from '@/types/migration'
@@ -43,6 +43,7 @@ export default function MigrationsPage() {
   const { data: tasks = [], isLoading, isFetching, refetch, error } = useMigrations()
   const { create, update, action, remove } = useMigrationMutations()
   const [editing, setEditing] = useState<MigrationTaskDetail>()
+  const [copying, setCopying] = useState(false)
   const { activeSourceId, activeTargetId } = useConnectionStore()
   const [detailId, setDetailId] = useState<string>()
   const detailQuery = useMigrationDetail(detailId)
@@ -98,8 +99,7 @@ export default function MigrationsPage() {
     })
   }
 
-  const handleAction = (next: MigrationAction) => {
-    const task = detailQuery.data?.task
+  const handleAction = (next: MigrationAction, task = detailQuery.data?.task) => {
     if (!task || action.isPending) return
     const submit = async () => {
       try {
@@ -109,15 +109,12 @@ export default function MigrationsPage() {
         message.error(error instanceof Error ? error.message : '迁移动作提交失败')
       }
     }
-    const writesData = next === 'start' || next === 'resume' || next === 'retry'
-    const rerun = next === 'start' && (task.version ?? 1) > 1 && !task.options.truncateTarget
-    if (next === 'cancel' || rerun || (writesData && task.options.truncateTarget)) {
+    const warning = actionWarning(task, next)
+    if (warning) {
       modal.confirm({
-        title: `确认${actionMeta[next].label}迁移任务？`,
-        content: next === 'cancel'
-          ? '取消后将保留已提交的表数据，正在复制的表会尽快回滚。'
-          : rerun ? `将按新配置向「${task.targetName}」追加数据。之前写入的行仍在，可能重复写入或出现主键冲突。`
-          : `从「${task.sourceName}」读取并写入「${task.targetName}」。执行时会先清空目标库中尚未完成的表。`,
+        title: `确认${actionMeta[next].label}迁移任务「${task.name}」？`,
+        content: warning,
+        okText: '确认执行', cancelText: '返回',
         okButtonProps: { danger: true },
         onOk: submit,
       })
@@ -129,13 +126,14 @@ export default function MigrationsPage() {
   const saveTask = async (draft: MigrationDraft) => {
     try {
       if (editing && editing.task.version === undefined) throw new Error('任务缺少版本号，请刷新详情后重试')
-      const task = editing
+      const task = editing && !copying
         ? await update.mutateAsync({ id: editing.task.id, draft, version: editing.task.version! })
         : await create.mutateAsync(draft)
       if (editing) setEditing(undefined)
       else setModalOpen(false)
       setDetailId(task.id)
-      message.success(editing ? '修改已保存，任务待启动' : '迁移任务已创建')
+      message.success(copying ? '已创建任务副本' : editing ? '修改已保存，任务待启动' : '迁移任务已创建')
+      setCopying(false)
     } catch (saveError) {
       message.error(saveError instanceof Error ? saveError.message : '保存迁移任务失败')
     }
@@ -171,7 +169,7 @@ export default function MigrationsPage() {
           title="迁移任务总数"
           value={String(metrics.total)}
           icon={ListChecks}
-          hint="全量 + 增量任务"
+          hint="含历史任务"
         />
         <StatCard
           title="运行中任务"
@@ -241,7 +239,7 @@ export default function MigrationsPage() {
                 title={tasks.length === 0 ? '还没有迁移任务' : '没有匹配的任务'}
                 description={
                   tasks.length === 0
-                    ? '选择源库、目标库和需要复制的表，创建迁移任务'
+                    ? '选择源库和目标库，为一张目标表配置字段映射'
                     : '调整筛选条件或搜索关键字后再试'
                 }
                 action={
@@ -254,6 +252,7 @@ export default function MigrationsPage() {
               />
             }
             onDelete={handleDelete}
+            onExecute={(task, next) => handleAction(next, task)}
             onOpenDetail={(task) => setDetailId(task.id)}
           />
         )}
@@ -267,7 +266,13 @@ export default function MigrationsPage() {
           error={detailQuery.error}
           actionPending={action.isPending ? action.variables?.action : undefined}
           onAction={handleAction}
-          onEdit={() => setEditing(detailQuery.data)}
+          onEdit={() => { setCopying(false); setEditing(detailQuery.data) }}
+          onCopy={() => {
+            const detail = detailQuery.data
+            if (!detail) return
+            setCopying(true)
+            setEditing({ ...detail, task: { ...detail.task, name: detail.task.name.slice(0, 248) + ' - 副本' } })
+          }}
           onRefresh={() => void detailQuery.refetch()}
         />
       </Drawer>
@@ -276,10 +281,11 @@ export default function MigrationsPage() {
         key={editing?.task.id ?? 'new'}
         open={modalOpen || Boolean(editing)}
         editing={editing}
+        copying={copying}
         submitting={create.isPending || update.isPending}
         defaultSourceId={activeSourceId}
         defaultTargetId={activeTargetId}
-        onCancel={() => editing ? setEditing(undefined) : setModalOpen(false)}
+        onCancel={() => { setCopying(false); editing ? setEditing(undefined) : setModalOpen(false) }}
         onSubmit={saveTask}
       />
     </div>

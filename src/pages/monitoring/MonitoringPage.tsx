@@ -5,7 +5,7 @@ import { ListChecks, RefreshCw } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { MonitorTaskList } from '@/components/migration/MonitorTaskList'
 import { MigrationDetailPanel } from '@/components/migration/MigrationDetailPanel'
-import { actionMeta } from '@/components/migration/migrationMeta'
+import { actionMeta, actionWarning } from '@/components/migration/migrationMeta'
 import { useMigrationDetail, useMigrationMutations, useMonitorOverview } from '@/hooks/useMigrations'
 import { useMigrationStore } from '@/stores/useMigrationStore'
 import type { MigrationAction } from '@/types/migration'
@@ -49,18 +49,15 @@ export default function MonitoringPage() {
       }
     }
 
-    const writesData = next === 'start' || next === 'resume' || next === 'retry'
-    const rerun = next === 'start' && (task.version ?? 1) > 1 && !task.options.truncateTarget
-    if (next !== 'cancel' && !rerun && !(writesData && task.options.truncateTarget)) {
+    const warning = actionWarning(task, next)
+    if (!warning) {
       void executeAction()
       return
     }
 
     modal.confirm({
       title: `确认${actionMeta[next].label}当前迁移任务？`,
-      content: next === 'cancel' ? '已提交的表会保留，正在复制的表会尽快回滚。'
-        : rerun ? `将按新配置向「${task.targetName}」追加数据。之前写入的行仍在，可能重复写入或出现主键冲突。`
-        : `执行时会先清空「${task.targetName}」中尚未完成的目标表。`,
+      content: warning,
       okText: '确认',
       okButtonProps: { danger: true },
       cancelText: '返回',

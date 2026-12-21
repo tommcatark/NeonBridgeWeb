@@ -10,10 +10,11 @@ import type {
 
 export const phaseLabels: Record<MigrationPhase, string> = {
   queued: '待启动',
-  schema: '结构迁移',
-  data: '数据同步',
-  index: '索引重建',
-  validate: '数据校验',
+  schema: '准备迁移',
+  data: '数据迁移',
+  cleaning: '数据清洗',
+  index: '历史阶段',
+  validate: '历史阶段',
   done: '已完成',
   failed: '执行失败',
   paused: '已暂停',
@@ -30,6 +31,7 @@ export const actionMeta: Record<
   { label: string; icon: LucideIcon; success: string }
 > = {
   start: { label: '启动', icon: Play, success: '任务已启动' },
+  rerun: { label: '再次执行', icon: Play, success: '已开始新一轮迁移' },
   pause: { label: '暂停', icon: Pause, success: '任务已暂停' },
   resume: { label: '恢复', icon: Play, success: '任务已恢复' },
   cancel: { label: '取消', icon: XCircle, success: '任务已取消' },
@@ -40,10 +42,10 @@ const actionOrder: Record<LifecycleStatus, MigrationAction[]> = {
   running: ['pause', 'cancel'],
   paused: ['resume', 'cancel'],
   pending: ['start', 'cancel'],
-  failed: ['retry'],
-  cancelled: ['retry'],
-  warning: [],
-  success: [],
+  failed: ['retry', 'rerun'],
+  cancelled: ['retry', 'rerun'],
+  warning: ['rerun'],
+  success: ['rerun'],
   idle: [],
 }
 
@@ -92,15 +94,36 @@ export function progressBarClass(status: LifecycleStatus): string {
   return 'bg-running'
 }
 
-export const phaseSteps = ['结构迁移', '数据同步', '索引重建', '数据校验'] as const
+export const cleaningLabels = {
+  pending: '未执行', running: '清洗中', success: '清洗成功', failed: '清洗失败', unknown: '清洗结果待核对',
+}
 
-export function phaseStepIndex(phase: MigrationPhase): number {
-  if (phase === 'schema') return 0
-  if (phase === 'data') return 1
-  if (phase === 'index') return 2
-  if (phase === 'validate') return 3
-  if (phase === 'done') return phaseSteps.length
-  if (phase === 'failed') return 1
-  if (phase === 'paused') return 1
-  return 0
+export function resultLabel(task: Pick<MigrationTask, 'cleaningStatus' | 'queued'>) {
+  if (task.queued) return '已排队'
+  if (task.cleaningStatus === 'failed') return '部分成功'
+  if (task.cleaningStatus === 'unknown') return '待核对'
+  if (task.cleaningStatus === 'running') return '清洗中'
+}
+
+export function retryCleaning(task: MigrationTask) {
+  return task.cleaningStatus === 'failed' || task.cleaningOnly
+}
+
+export function actionWarning(task: MigrationTask, action: MigrationAction) {
+  if (action === 'cancel') return '已提交的数据会保留，未执行的清洗将取消。'
+  if (action === 'pause') return
+  if (action === 'retry' && retryCleaning(task)) {
+    return '仅在「' + task.cleaningName + '」重试清洗，不会重复写入迁移数据。'
+  }
+  const table = task.tables.length === 1 ? task.tables[0] : undefined
+  const dest = task.targetName + (table ? ' / ' + table.schema + '.' + table.table : '')
+  const full = action === 'rerun'
+  const update = table?.strategy === 'update'
+  if (!full && !(action === 'start' && (task.version ?? 1) > 1) && !task.options.truncateTarget && !update) return
+  const warning = task.options.truncateTarget ? '写入前会清空目标表，即使源数据为空。'
+    : update ? '将覆盖已有行中映射的非冲突字段。'
+    : table?.strategy === 'skip' ? '遇到指定键重复时保留原记录。'
+    : '追加可能重复写入或产生主键冲突。'
+  return (full ? '本次会从头读取源数据。' : '') + '写入「' + dest + '」。' + warning +
+    (task.cleaningName ? '迁移成功后会在「' + task.cleaningName + '」自动清洗。' : '')
 }

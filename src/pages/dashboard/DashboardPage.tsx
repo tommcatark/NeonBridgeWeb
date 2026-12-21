@@ -77,7 +77,7 @@ export default function DashboardPage() {
           title="进行中任务"
           value={data ? String(data.metrics.runningTasks) : '—'}
           icon={Activity}
-          hint={isLoading ? '正在读取…' : '结构迁移与数据同步'}
+          hint={isLoading ? '正在读取…' : '数据迁移任务'}
         />
         <StatCard
           title="迁移成功率"

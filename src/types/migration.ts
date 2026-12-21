@@ -8,6 +8,7 @@ export type MigrationPhase =
   | 'queued'
   | 'schema'
   | 'data'
+  | 'cleaning'
   | 'index'
   | 'validate'
   | 'done'
@@ -15,7 +16,31 @@ export type MigrationPhase =
   | 'paused'
   | 'cancelled'
 
-export type MigrationAction = 'start' | 'pause' | 'resume' | 'cancel' | 'retry'
+export type MigrationAction = 'start' | 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun'
+
+export interface MigrationCleaning {
+  connectionId: string
+  sql: string
+  confirmed: boolean
+}
+
+interface CleaningResult {
+  cleaningStatus?: 'pending' | 'running' | 'success' | 'failed' | 'unknown'
+  cleaningCounts?: string
+  cleaningName?: string
+  cleaningOnly?: boolean
+}
+
+export interface MigrationAttempt extends CleaningResult {
+  id: string
+  version: number
+  status: LifecycleStatus
+  startedAt: string
+  finishedAt?: string
+  copiedRows: number
+  errorMessage?: string
+  retry: boolean
+}
 
 export interface MigrationOptions {
   concurrency: number
@@ -25,6 +50,8 @@ export interface MigrationOptions {
 }
 
 export interface MigrationTablePlan {
+  sourceTable?: string
+  strategy?: TableTransfer['strategy']
   customSql?: boolean
   customWrite?: boolean
   schema: string
@@ -34,7 +61,8 @@ export interface MigrationTablePlan {
   status: LifecycleStatus
 }
 
-export interface MigrationTask {
+export interface MigrationTask extends CleaningResult {
+  runId?: string
   version?: number
   id: string
   name: string
@@ -67,7 +95,18 @@ export interface MigrationQuery {
   sql: string
 }
 
+export interface TableTransfer {
+  sourceTable?: string | null
+  query?: string | null
+  targetTable: string
+  mappings: { source: string, target: string }[]
+  strategy: 'append' | 'skip' | 'update' | 'truncate'
+  conflictColumns: string[]
+}
+
 export interface MigrationDraft {
+  cleaning?: MigrationCleaning
+  transfer?: TableTransfer
   name: string
   sourceConnectionId: string
   targetConnectionId: string
@@ -94,6 +133,9 @@ export interface MigrationEvent {
 }
 
 export interface MigrationTaskDetail {
+  cleaning?: MigrationCleaning
+  history?: MigrationAttempt[]
+  transfer?: TableTransfer
   queries?: MigrationQuery[]
   writes?: MigrationQuery[]
   task: MigrationTask
@@ -110,7 +152,7 @@ export interface MigrationMonitorMetrics {
   successRate: number
 }
 
-export interface MonitorTaskSnapshot {
+export interface MonitorTaskSnapshot extends CleaningResult {
   id: string
   name: string
   status: LifecycleStatus

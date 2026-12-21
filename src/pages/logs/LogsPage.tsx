@@ -33,8 +33,10 @@ export default function LogsPage() {
   const requestedLevel = params.get('level')
   const level: LogLevel | 'all' = requestedLevel && Object.hasOwn(levelMeta, requestedLevel) ? requestedLevel as LogLevel : 'all'
   const taskId = params.get('taskId') || 'all'
-  const [keywordInput, setKeywordInput] = useState('')
-  const [keyword, setKeyword] = useState('')
+  const initialKeyword = params.get('keyword') ?? ''
+  const [keywordInput, setKeywordInput] = useState(initialKeyword)
+  const [keyword, setKeyword] = useState(initialKeyword)
+  useEffect(() => { setKeywordInput(initialKeyword) }, [initialKeyword])
   const [autoRefresh, setAutoRefresh] = useState(true)
   const [selectedLog, setSelectedLog] = useState<ExecutionLog>()
   const setFilter = (key: 'level' | 'taskId', value: string) => {

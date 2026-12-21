@@ -9,6 +9,7 @@ import {
   formatRows,
   modeLabels,
   phaseLabels,
+  resultLabel,
   progressBarClass,
 } from './migrationMeta'
 
@@ -18,6 +19,7 @@ interface MigrationTaskTableProps {
   deletePendingId?: string
   emptyState?: ReactNode
   onDelete: (task: MigrationTask) => void
+  onExecute: (task: MigrationTask, action: 'retry' | 'rerun') => void
   onOpenDetail: (task: MigrationTask) => void
 }
 
@@ -27,6 +29,7 @@ export function MigrationTaskTable({
   deletePendingId,
   emptyState,
   onDelete,
+  onExecute,
   onOpenDetail,
 }: MigrationTaskTableProps) {
   const columns: ColumnsType<MigrationTask> = [
@@ -93,7 +96,8 @@ export function MigrationTaskTable({
             </span>
           </div>
           <div className="mt-1 truncate text-2xs text-ink-3">
-            {phaseLabels[record.phase]} ·{' '}
+            {record.cleaningStatus && record.status === 'failed' && record.cleaningStatus !== 'pending'
+              ? '数据已迁移' : phaseLabels[record.phase]} ·{' '}
             <span className="font-mono">
               {formatRows(record.copiedRows)} / {formatRows(record.totalRows)}
             </span>
@@ -105,7 +109,7 @@ export function MigrationTaskTable({
       title: '状态',
       key: 'status',
       width: 88,
-      render: (_, record) => <StatusBadge status={record.status} />,
+      render: (_, record) => <StatusBadge status={record.status} label={resultLabel(record)} />,
     },
     {
       title: '更新',
@@ -120,13 +124,18 @@ export function MigrationTaskTable({
     {
       title: '操作',
       key: 'actions',
-      width: 176,
+      width: 204,
       render: (_, record) => {
         return (
           <div className="flex items-center gap-1">
             <Button size="small" type="text" onClick={() => onOpenDetail(record)}>
               详情
             </Button>
+            {['success','failed','warning','cancelled'].includes(record.status) && record.cleaningStatus !== 'unknown' && (
+              <Button size="small" type="link" onClick={() => onExecute(record, record.cleaningStatus === 'failed' ? 'retry' : 'rerun')}>
+                {record.cleaningStatus === 'failed' ? '仅重试清洗' : '再次执行'}
+              </Button>
+            )}
             <Dropdown
               trigger={['click']}
               menu={{

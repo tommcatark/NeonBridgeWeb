@@ -23,8 +23,9 @@ import {
   formatRows,
   modeLabels,
   phaseLabels,
-  phaseStepIndex,
-  phaseSteps,
+  cleaningLabels,
+  resultLabel,
+  retryCleaning,
   progressBarClass,
   remainingSeconds,
   taskDurationSeconds,
@@ -39,6 +40,7 @@ interface MigrationDetailPanelProps {
   onAction?: (action: MigrationAction) => void
   onRefresh: () => void
   onEdit?: () => void
+  onCopy?: () => void
 }
 
 const eventLevelClass: Record<string, string> = {
@@ -56,6 +58,7 @@ export function MigrationDetailPanel({
   onAction,
   onRefresh,
   onEdit,
+  onCopy,
 }: MigrationDetailPanelProps) {
   const { message } = AntdApp.useApp()
   if (loading && !detail) {
@@ -95,7 +98,8 @@ export function MigrationDetailPanel({
 
   const { task, series, events } = detail
   const editBlocked = task.queued || task.status === 'running' || task.status === 'paused'
-  const editUnavailable = task.version === undefined ||
+  const legacy = task.tables.length !== 1 || task.tables.some(t => t.customWrite)
+  const editUnavailable = legacy || task.version === undefined ||
     task.tables.filter(table => table.customSql).length !== (detail.queries?.length ?? 0) ||
     task.tables.filter(table => table.customWrite).length !== (detail.writes?.length ?? 0)
   const failedTables = task.tables.filter(table => table.status === 'failed')
@@ -117,16 +121,19 @@ export function MigrationDetailPanel({
       message.error('复制失败，可手动选择错误文本')
     }
   }
-  const actions = onAction
-    ? availableActions(task.status).filter(
-        (action) => (!task.queued || action !== 'start') && action !== task.requestedAction
-          && (task.requestedAction !== 'cancel'),
-      )
+  const actions = onAction && task.phase !== 'cleaning'
+    ? availableActions(task.status).filter(action =>
+        (!task.queued || action !== 'start') && action !== task.requestedAction &&
+        task.requestedAction !== 'cancel' && task.cleaningStatus !== 'unknown')
     : []
   const duration = taskDurationSeconds(task)
   const remaining = remainingSeconds(task)
-  const stepsStatus =
-    task.status === 'failed' ? 'error' : task.status === 'success' ? 'finish' : 'process'
+  const dataDone = task.tables.length > 0 && task.tables.every(t => t.status === 'success')
+  const phase = task.cleaningStatus
+  const dataStatus = dataDone ? 'finish' : task.status === 'failed' ? 'error'
+    : task.status === 'running' ? 'process' : 'wait'
+  const cleanStatus = phase === 'success' ? 'finish' : phase === 'running' ? 'process'
+    : phase === 'failed' || phase === 'unknown' ? 'error' : 'wait'
 
   return (
     <section className="panel flex min-h-[520px] min-w-0 flex-col overflow-hidden">
@@ -134,7 +141,7 @@ export function MigrationDetailPanel({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-base font-semibold text-ink">{task.name}</h2>
-            <StatusBadge status={task.status} />
+            <StatusBadge status={task.status} label={resultLabel(task)} />
             <span className="rounded border border-line bg-surface-2 px-1.5 py-px font-mono text-2xs text-ink-3">
               {task.id}
             </span>
@@ -154,9 +161,12 @@ export function MigrationDetailPanel({
             <span>{modeLabels[task.mode]}</span>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {task.status === 'success' && !detail.cleaning &&
+            <Link to={'/cleaning?connectionId=' + encodeURIComponent(task.targetConnectionId)}>清洗目标库</Link>}
+          {onCopy && !editUnavailable && <Button size="small" onClick={onCopy}>复制任务</Button>}
           {onEdit && (
-            <Tooltip title={editBlocked ? '请先取消运行，再编辑任务' : editUnavailable ? '请刷新以获取完整任务配置和版本' : undefined}>
+            <Tooltip title={editBlocked ? '请先取消运行，再编辑任务' : legacy ? '旧多表或自定义写入任务请另建单表任务' : editUnavailable ? '请刷新以获取完整任务配置和版本' : undefined}>
               <span><Button size="small" disabled={editBlocked || editUnavailable || Boolean(actionPending)} onClick={onEdit}>编辑任务</Button></span>
             </Tooltip>
           )}
@@ -177,13 +187,14 @@ export function MigrationDetailPanel({
                 key={action}
                 size="small"
                 danger={action === 'cancel'}
-                type={action === 'start' || action === 'resume' ? 'primary' : 'default'}
+                type={action === 'start' || action === 'resume' || (action === 'rerun' && phase !== 'failed')
+                  || (action === 'retry' && phase === 'failed') ? 'primary' : 'default'}
                 icon={<Icon size={12} />}
                 loading={actionPending === action}
                 disabled={Boolean(actionPending) && actionPending !== action}
                 onClick={() => onAction?.(action)}
               >
-                {config.label}
+                {action === 'retry' && retryCleaning(task) ? '仅重试清洗' : config.label}
               </Button>
             )
           })}
@@ -195,7 +206,7 @@ export function MigrationDetailPanel({
           className="mx-4 mt-3"
           type="error"
           showIcon
-          message="迁移执行失败"
+          message={phase === 'failed' ? '迁移已完成，清洗失败' : phase === 'unknown' ? '清洗结果待核对' : '迁移执行失败'}
           description={
             <div className="space-y-2">
               {failedTables && <p className="break-all text-xs">失败表：{failedTables}</p>}
@@ -228,7 +239,7 @@ export function MigrationDetailPanel({
           type="warning"
           showIcon
           icon={<TriangleAlert size={14} />}
-          message="迁移完成，但数据校验存在差异"
+          message="迁移存在警告"
           description={task.errorMessage ?? `已提交 ${formatRows(task.copiedRows)} 行。`}
         />
       )}
@@ -252,12 +263,17 @@ export function MigrationDetailPanel({
       )}
 
       <div className="shrink-0 border-b border-line px-4 py-3">
-        <Steps
-          size="small"
-          current={phaseStepIndex(task.phase)}
-          status={stepsStatus}
-          items={phaseSteps.map((title) => ({ title }))}
-        />
+        <Steps size="small" current={dataDone ? 1 : 0} items={[
+          { title: '数据迁移', status: dataStatus },
+          ...(detail.cleaning ? [{ title: '数据清洗', status: cleanStatus as 'finish' | 'process' | 'error' | 'wait' }] : []),
+        ]} />
+        {detail.cleaning && <details className="mt-2 text-xs">
+          <summary className="cursor-pointer text-ink-2">
+            {task.cleaningName ?? '自动清洗'} · {phase ? cleaningLabels[phase] : '迁移成功后执行'}
+            {task.cleaningCounts && ' · 各语句影响行数 ' + task.cleaningCounts}
+          </summary>
+          <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all">{detail.cleaning.sql}</pre>
+        </details>}
       </div>
 
       <div className="grid shrink-0 grid-cols-2 border-b border-line bg-surface-2/40 sm:grid-cols-5">
@@ -265,7 +281,7 @@ export function MigrationDetailPanel({
           {
             label: '总体进度',
             value: `${task.progress}%`,
-            hint: phaseLabels[task.phase],
+            hint: phase && phase !== 'pending' ? cleaningLabels[phase] : phaseLabels[task.phase],
             icon: Gauge,
           },
           {
@@ -309,6 +325,23 @@ export function MigrationDetailPanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {!!detail.history?.length && <details className="border-b border-line px-4 py-3 text-xs">
+          <summary className="cursor-pointer font-medium">执行历史（{detail.history.length}）</summary>
+          <div className="mt-2 max-h-72 space-y-2 overflow-auto">
+            {detail.history.map(run => <div key={run.id} className="space-y-1 rounded border border-line p-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status={run.status} label={resultLabel(run)} />
+                版本 {run.version} · {run.cleaningOnly ? '仅重试清洗' : run.retry ? '失败重试' : '执行迁移'}
+                <span>{dayjs(run.startedAt).format('YYYY-MM-DD HH:mm:ss')} → {run.finishedAt ? dayjs(run.finishedAt).format('MM-DD HH:mm:ss') : '—'}</span>
+                <Link to={'/logs?' + new URLSearchParams({ taskId: task.id, keyword: run.id })}>本次日志</Link>
+              </div>
+              <div>{run.cleaningOnly ? '未重复迁移' : '确认迁移 ' + formatRows(run.copiedRows) + ' 行'}
+                {run.cleaningStatus && ' · ' + run.cleaningName + ' · ' + cleaningLabels[run.cleaningStatus]}
+                {run.cleaningCounts && ' · 各语句影响行数 ' + run.cleaningCounts}</div>
+              {run.errorMessage && <pre className="whitespace-pre-wrap break-all text-danger">{run.errorMessage}</pre>}
+            </div>)}
+          </div>
+        </details>}
         <div className="border-b border-line px-3 py-3">
           <div className="mb-1 flex items-center justify-between">
             <span className="text-xs font-medium text-ink">写入速率</span>
@@ -335,6 +368,11 @@ export function MigrationDetailPanel({
             <span className="text-2xs text-ink-3">{task.tables.length} 个对象</span>
           </div>
           <div className="space-y-1">
+            {detail.transfer && <div className="mb-2 break-words text-xs text-ink-2">
+              <div>{detail.transfer.sourceTable ?? '源库查询'} → {detail.transfer.targetTable} · {({append:'追加',skip:'跳过重复',update:'更新重复',truncate:'清空后写入'})[detail.transfer.strategy]}</div>
+              <div>{detail.transfer.mappings.map(m => m.source + ' → ' + m.target).join('，')}</div>
+              {!!detail.transfer.conflictColumns.length && <div>冲突字段 {detail.transfer.conflictColumns.join('、')}</div>}
+            </div>}
             {task.tables.map((table) => (
               <div
                 key={`${table.schema}.${table.table}`}

@@ -3,7 +3,7 @@ import { Activity, RefreshCw } from 'lucide-react'
 import type { MonitorTaskSnapshot } from '@/types/migration'
 import { EmptyState } from '@/components/common/EmptyState'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { formatRows, phaseLabels, progressBarClass } from './migrationMeta'
+import { formatRows, phaseLabels, progressBarClass, resultLabel } from './migrationMeta'
 
 interface MonitorTaskListProps {
   tasks: MonitorTaskSnapshot[]
@@ -68,7 +68,7 @@ export function MonitorTaskList({
                     <span className={`truncate text-xs font-medium ${active ? 'text-accent' : 'text-ink'}`}>
                       {task.name}
                     </span>
-                    <StatusBadge status={task.status} />
+                    <StatusBadge status={task.status} label={resultLabel(task)} />
                   </div>
                   <div className="mt-1.5 flex items-center gap-2">
                     <div className="h-1 flex-1 overflow-hidden rounded-full bg-hover">

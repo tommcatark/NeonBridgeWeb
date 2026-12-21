@@ -222,11 +222,7 @@ function advanceRunningTasks() {
     task.copiedRows = copied
     task.progress = task.totalRows > 0 ? Math.min(100, Math.round((copied / task.totalRows) * 100)) : 0
     task.rowsPerSecond = speed
-    const inSchemaPhase = task.startedAt
-      ? current - new Date(task.startedAt).getTime() < 6000
-      : false
-    task.phase = inSchemaPhase ? 'schema' : 'data'
-    if (inSchemaPhase) task.rowsPerSecond = 0
+    task.phase = 'data'
     if (copied >= task.totalRows) {
       task.status = 'success'
       task.phase = 'done'
@@ -308,8 +304,7 @@ function buildEvents(task: MigrationTask): MigrationEvent[] {
   push(0, 'info', '任务已创建，等待调度器分配执行槽位')
   if (task.status === 'pending' || task.phase === 'queued') return events
 
-  push(3, 'info', `开始结构迁移：${task.tableCount} 个对象，并发 ${task.options.concurrency}`)
-  push(8, 'info', '表结构迁移完成，创建目标端临时表')
+  push(3, 'info', '开始迁移数据')
   push(
     12,
     'info',
@@ -357,7 +352,6 @@ function buildEvents(task: MigrationTask): MigrationEvent[] {
   )
 
   if (task.status === 'success') {
-    push(45, 'info', '索引与约束重建完成')
     events.push({
       id: `${task.id}-evt-done`,
       at: task.finishedAt ?? task.updatedAt,
@@ -371,7 +365,7 @@ function buildEvents(task: MigrationTask): MigrationEvent[] {
       id: `${task.id}-evt-warn`,
       at: task.finishedAt ?? task.updatedAt,
       level: 'warn',
-      message: '数据校验发现 12 行差异，请前往数据校验查看明细',
+      message: '迁移存在警告，请查看执行日志',
     })
   }
 
@@ -463,7 +457,7 @@ export async function mockRunMigrationAction(
   if (action === 'start') {
     if (task.status !== 'pending') throw new Error('仅待启动的任务可以启动')
     task.status = 'running'
-    task.phase = 'schema'
+    task.phase = 'data'
     task.startedAt = new Date(current).toISOString()
     task.finishedAt = undefined
     task.errorMessage = undefined
@@ -487,16 +481,16 @@ export async function mockRunMigrationAction(
     task.phase = 'cancelled'
     task.rowsPerSecond = 0
     task.finishedAt = new Date(current).toISOString()
-  } else if (action === 'retry') {
-    if (!['failed', 'warning', 'cancelled'].includes(task.status)) {
+  } else if (action === 'retry' || action === 'rerun') {
+    if (!['failed', 'warning', 'cancelled', 'success'].includes(task.status)) {
       throw new Error('仅失败、警告或已取消的任务可以重试')
     }
     task.status = 'running'
-    task.phase = 'schema'
+    task.phase = 'data'
     task.progress = 0
     task.copiedRows = 0
     task.rowsPerSecond = 0
-    task.retryCount += 1
+    task.retryCount = action === 'rerun' ? 0 : task.retryCount + 1
     task.errorMessage = undefined
     task.finishedAt = undefined
     task.startedAt = new Date(current).toISOString()
