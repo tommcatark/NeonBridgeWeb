@@ -17,10 +17,9 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { MockTag, LiveTag } from '@/components/common/MockTag'
+import { LiveTag } from '@/components/common/LiveTag'
 import { EmptyState } from '@/components/common/EmptyState'
 import { ConnectionFormModal } from '@/components/database/ConnectionFormModal'
-import { apiConfig } from '@/services/api/client'
 import { connectionStatusMap } from '@/components/database/connectionMeta'
 import { useConnectionMutations, useConnections } from '@/hooks/useConnections'
 import { useConnectionStore } from '@/stores/useConnectionStore'
@@ -79,7 +78,7 @@ export default function ConnectionsPage() {
     } else {
       mutations.create.mutate(draft, {
         onSuccess: () => {
-          message.success('连接已创建（Mock），请执行连接测试')
+          message.success('连接已创建，请执行连接测试')
           setModalOpen(false)
         },
         onError: (error) => message.error(error.message),
@@ -91,7 +90,7 @@ export default function ConnectionsPage() {
     mutations.test.mutate(record.id, {
       onSuccess: (result) => {
         if (result.success) {
-          message.success(`${record.name}：Mock 检测通过，延迟 ${result.latencyMs} ms`)
+          message.success(`${record.name}：检测通过，延迟 ${result.latencyMs} ms`)
         } else {
           message.error(`${record.name}：${result.message}`)
         }
@@ -282,7 +281,7 @@ export default function ConnectionsPage() {
       <PageHeader
         title="连接管理"
         description="管理 PostgreSQL 源库与 Neon 目标库连接；密码密文传输，状态由后端检测接口返回"
-        badge={apiConfig.connectionsUseMock ? <MockTag /> : <LiveTag />}
+        badge={<LiveTag />}
         actions={
           <>
             <Tooltip title="重新拉取连接列表">
@@ -303,7 +302,7 @@ export default function ConnectionsPage() {
       <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { label: '连接总数', value: error ? '—' : String(connections.length), hint: error ? '列表加载失败' : `源库 ${connections.filter((i) => i.role === 'source').length} · 目标 ${connections.filter((i) => i.role === 'target').length}` },
-          { label: '已连接（Mock）', value: error ? '—' : String(connectedCount), hint: error ? '请重试加载' : `失败 ${connections.filter((i) => i.status === 'error').length} · 未检测 ${connections.filter((i) => i.status === 'disconnected').length}` },
+          { label: '测试通过', value: error ? '—' : String(connectedCount), hint: error ? '请重试加载' : `失败 ${connections.filter((i) => i.status === 'error').length} · 未检测 ${connections.filter((i) => i.status === 'disconnected').length}` },
           { label: '当前源库', value: error ? '—' : activeSource?.name ?? '未选择', hint: error ? '数据不可用' : activeSource?.host ?? '在列表中设置' },
           { label: '当前目标库', value: error ? '—' : activeTarget?.name ?? '未选择', hint: error ? '数据不可用' : activeTarget?.host ?? '在列表中设置' },
         ].map((item) => (

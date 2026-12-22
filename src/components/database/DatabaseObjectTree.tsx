@@ -106,7 +106,7 @@ export function DatabaseObjectTree({
           <EmptyState
             icon={Database}
             title={keyword ? '没有匹配的对象' : '当前连接暂无对象'}
-            description={keyword ? '请调整搜索关键字' : '当前连接可能尚未配置 Mock 元数据'}
+            description={keyword ? '请调整搜索关键字' : '当前连接没有可见的数据表'}
           />
         ) : (
           <div className="space-y-1">

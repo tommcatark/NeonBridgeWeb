@@ -1,5 +1,4 @@
-import { apiClient, apiConfig, databaseConnectBudgetMs } from './client'
-import { mockExecuteSql } from '@/services/mock/sql'
+import { apiClient, databaseConnectBudgetMs } from './client'
 import type { QueryExecution, SqlQueryPayload } from '@/types/sql'
 
 const READ_ONLY_LEADING = new Set(['select', 'with', 'explain', 'show', 'values', 'table'])
@@ -27,7 +26,6 @@ export function isReadOnlyQuery(sql: string): boolean {
 
 /** SQL is always executed by the backend; the frontend never opens a DB socket. */
 export async function executeSql(payload: SqlQueryPayload, timeoutSeconds = 10): Promise<QueryExecution> {
-  if (apiConfig.sqlUseMock) return mockExecuteSql(payload)
   const execution = await apiClient.post<QueryExecution>('/sql/execute', payload, { timeoutMs: databaseConnectBudgetMs + (timeoutSeconds + 10) * 1000 })
   return {
     ...execution,
@@ -36,6 +34,5 @@ export async function executeSql(payload: SqlQueryPayload, timeoutSeconds = 10):
     connectionId: payload.connectionId,
     // 后端对无影响行数的语句返回 null，统一收敛为 undefined，避免界面出现空值。
     affectedRows: execution.affectedRows ?? undefined,
-    mocked: false,
   }
 }

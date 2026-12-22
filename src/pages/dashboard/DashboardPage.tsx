@@ -16,14 +16,13 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatCard } from '@/components/common/StatCard'
-import { MockTag, LiveTag } from '@/components/common/MockTag'
+import { LiveTag } from '@/components/common/LiveTag'
 import { EmptyState } from '@/components/common/EmptyState'
 import { ThroughputChart } from '@/components/charts/ThroughputChart'
 import { TaskStatusChart } from '@/components/charts/TaskStatusChart'
 import { RecentTasksTable } from '@/components/migration/RecentTasksTable'
 import { ConnectionHealthPanel } from '@/components/database/ConnectionHealthPanel'
 import { useDashboard } from '@/hooks/useDashboard'
-import { apiConfig } from '@/services/api/client'
 
 const quickActions = [
   { key: 'migration', label: '新建迁移任务', hint: '选择源对象与目标 schema', icon: ArrowRightLeft, path: '/migrations' },
@@ -41,7 +40,7 @@ export default function DashboardPage() {
       <PageHeader
         title="工作台"
         description="工作空间总览：迁移健康度、连接状态与近期任务动态"
-        badge={apiConfig.dashboardUseMock ? <MockTag /> : <LiveTag />}
+        badge={<LiveTag />}
         actions={
           <>
             <Button icon={<SquareTerminal size={13} />} onClick={() => navigate('/sql')}>

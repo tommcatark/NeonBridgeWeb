@@ -43,6 +43,34 @@ export function ConnectionFormModal({
     })
   }, [open, connection, form])
 
+  const pasteNeonUrl = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    const raw = event.clipboardData.getData('text').trim()
+    if (!/^postgres(?:ql)?:/i.test(raw)) return
+    event.preventDefault()
+    setTestResult(null)
+    try {
+      const url = new URL(raw)
+      const sslMode = url.searchParams.get('sslmode') ?? 'require'
+      const database = decodeURIComponent(url.pathname.slice(1))
+      const username = decodeURIComponent(url.username)
+      const password = decodeURIComponent(url.password)
+      if (!/^[a-z0-9.-]+\.neon\.tech$/i.test(url.hostname) || !username || !database ||
+          !password || url.hash || !/^\/[^/]+$/.test(url.pathname) || url.port === '0' ||
+          (sslMode !== 'require' && sslMode !== 'verify-full' && sslMode !== 'verify-ca') ||
+          Array.from(url.searchParams.keys()).some(key => !['sslmode', 'channel_binding'].includes(key) ||
+            url.searchParams.getAll(key).length !== 1) ||
+          (url.searchParams.get('channel_binding') ?? 'require') !== 'require') {
+        throw new Error()
+      }
+      form.setFieldsValue({
+        host: url.hostname, port: Number(url.port || 5432), database, username, password, sslMode,
+      })
+      form.setFields([{ name: 'host', errors: [] }])
+    } catch {
+      form.setFields([{ name: 'host', errors: ['请粘贴含账号密码的完整 Neon 连接串，仅支持 sslmode 和 channel_binding=require，其他连接请手动填写。'] }])
+    }
+  }
+
   const handleSubmit = async () => {
     const values = await form.validateFields()
     onSubmit({ ...values, password: values.password ?? '' })
@@ -64,8 +92,7 @@ export function ConnectionFormModal({
         : await testConnectionDraft(values)
       setTestResult(result)
     } catch (error) {
-      setTestResult({ success: false, latencyMs: 0, mocked: false,
-        message: error instanceof Error ? error.message : '连接测试失败' })
+      setTestResult({ success: false, latencyMs: 0,        message: error instanceof Error ? error.message : '连接测试失败' })
     } finally {
       setTesting(false)
     }
@@ -115,7 +142,7 @@ export function ConnectionFormModal({
 
         <div className="grid grid-cols-[1fr_140px] gap-x-4">
           <Form.Item name="host" label="主机地址" rules={[{ required: true, message: '请输入主机地址' }]}>
-            <Input placeholder="hostname 或 endpoint" className="font-mono" />
+            <Input onPaste={pasteNeonUrl} placeholder="主机名，或粘贴完整 Neon 连接串自动填充" className="font-mono" />
           </Form.Item>
           <Form.Item
             name="port"
@@ -178,11 +205,6 @@ export function ConnectionFormModal({
           message={
             <span className="flex items-center gap-2 text-xs">
               {testResult.success ? '连接测试通过' : '连接测试失败'}
-              {testResult.mocked && (
-                <span className="rounded border border-warning/30 px-1 text-2xs text-warning">
-                  Mock
-                </span>
-              )}
               {testResult.success && (
                 <span className="font-mono text-2xs text-ink-3">{testResult.latencyMs} ms</span>
               )}

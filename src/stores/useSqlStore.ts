@@ -10,11 +10,7 @@ export interface SqlTab {
   execution?: QueryExecution
 }
 
-const DEFAULT_SQL = `-- PostgreSQL → Neon 迁移前检查
-SELECT id, order_no, status, total_amount, created_at
-FROM public.orders
-ORDER BY created_at DESC
-LIMIT 100;`
+const DEFAULT_SQL = 'SELECT current_database(), current_user;'
 
 function createTab(index: number, sql = DEFAULT_SQL): SqlTab {
   return {
@@ -44,7 +40,7 @@ export const useSqlStore = create<SqlWorkspaceState>()(
     (set, get) => ({
       tabs: [createTab(1)],
       activeTabId: '',
-      connectionId: 'conn-src-01',
+      connectionId: '',
       tabSequence: 1,
       setConnectionId: (connectionId) => set({ connectionId }),
       setActiveTab: (activeTabId) => set({ activeTabId }),
@@ -89,7 +85,7 @@ export const useSqlStore = create<SqlWorkspaceState>()(
     {
       name: 'neonbridge.sql',
       partialize: (state) => ({
-        tabs: state.tabs.map((tab) => ({ ...tab, running: false })),
+        tabs: state.tabs.map((tab) => ({ ...tab, execution: undefined, running: false })),
         activeTabId: state.activeTabId,
         connectionId: state.connectionId,
         tabSequence: state.tabSequence,
@@ -100,7 +96,7 @@ export const useSqlStore = create<SqlWorkspaceState>()(
         return {
           ...current,
           ...state,
-          tabs: tabs.map((tab) => ({ ...tab, running: false })),
+          tabs: tabs.map((tab) => ({ ...tab, execution: undefined, running: false })),
           activeTabId:
             state?.activeTabId && tabs.some((tab) => tab.id === state.activeTabId)
               ? state.activeTabId

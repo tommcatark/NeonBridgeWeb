@@ -112,7 +112,7 @@ export function TableDetailPanel({
     if (!detail) return
     try {
       await navigator.clipboard.writeText(detail.ddl)
-      message.success('Mock DDL 已复制到剪贴板')
+      message.success('DDL 已复制到剪贴板')
     } catch {
       message.error('复制失败，请在 DDL 页签中手动复制')
     }

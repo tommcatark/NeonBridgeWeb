@@ -1,3 +1,4 @@
+import { useConnections } from '@/hooks/useConnections'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Input, Segmented, Select, Spin } from 'antd'
@@ -5,7 +6,6 @@ import { GripVertical, Play, Plus, Save, SquareTerminal } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/common/EmptyState'
 import { ApiError, apiClient, databaseConnectBudgetMs } from '@/services/api/client'
-import type { DatabaseConnection } from '@/types/connection'
 
 interface Draft {
   name: string
@@ -59,10 +59,7 @@ export default function DataOperationsPage() {
     queryKey: operationsKey,
     queryFn: () => apiClient.get<SavedOperation[]>('/data-operations'),
   })
-  const connectionsQuery = useQuery({
-    queryKey: ['data-operations', 'connections'],
-    queryFn: () => apiClient.get<DatabaseConnection[]>('/connections'),
-  })
+  const connectionsQuery = useConnections()
   const operations = operationsQuery.data ?? []
   const items = [...operations.map(({ id }) => id), ...newIds]
   const activeId = selectedId ?? items[0]
@@ -113,12 +110,17 @@ export default function DataOperationsPage() {
     onMutate: ({ operation }) => {
       appendLogs([{ timestamp: new Date().toISOString(), level: 'info', message: '已提交「' + operation.name + '」的执行请求' }])
     },
-    onSuccess: ({ logs: executionLogs }) => appendLogs(executionLogs),
+    onSuccess: ({ logs: executionLogs }, { operation }) => {
+      appendLogs(executionLogs)
+      for (const key of ['catalog', 'table-detail']) {
+        void queryClient.invalidateQueries({ queryKey: [key, operation.connectionId] })
+      }
+    },
     onError: (error) => {
       appendLogs([{
         timestamp: new Date().toISOString(),
         level: 'error',
-        message: error instanceof ApiError && error.status < 500
+        message: error instanceof ApiError && error.status >= 400 && error.status !== 408 && error.status < 500
           ? error.message
           : '未收到执行结果。请先在数据库核对变更，再决定是否重新执行。',
       }])

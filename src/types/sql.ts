@@ -19,7 +19,6 @@ export interface QueryExecution {
   affectedRows?: number
   result?: QueryResult
   errorMessage?: string
-  mocked: boolean
 }
 
 export interface SqlQueryPayload {

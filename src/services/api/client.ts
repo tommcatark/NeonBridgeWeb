@@ -1,53 +1,9 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api'
-
-const useMockByDefault = import.meta.env.VITE_USE_MOCK !== 'false'
-
-/** 模块级开关：未显式配置时跟随全局 `VITE_USE_MOCK`。 */
-function moduleMockFlag(value: unknown, fallback: boolean) {
-  return value === undefined ? fallback : value !== 'false'
-}
-
-/**
- * The frontend never talks to a database directly. Every data operation must go
- * through this service layer so the Java Spring Boot backend can be plugged in
- * by only changing `VITE_API_BASE_URL` and `VITE_USE_MOCK`.
- *
- * `connections` and `sql` 支持单独切换，便于后端接口分批交付时局部联调。
- */
 export const apiConfig = {
-  baseUrl: API_BASE_URL,
-  useMock: useMockByDefault,
-  connectionsUseMock: moduleMockFlag(
-    import.meta.env.VITE_USE_MOCK_CONNECTIONS,
-    useMockByDefault,
-  ),
-  sqlUseMock: moduleMockFlag(import.meta.env.VITE_USE_MOCK_SQL, useMockByDefault),
-  databaseUseMock: moduleMockFlag(import.meta.env.VITE_USE_MOCK_DATABASE, useMockByDefault),
-  dashboardUseMock: moduleMockFlag(import.meta.env.VITE_USE_MOCK_DASHBOARD, useMockByDefault),
+  baseUrl: (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, ''),
   timeout: 15_000,
 } as const
 
-// Total server-side time reserved for opening a database connection, including retries.
 export const databaseConnectBudgetMs = 30_000
-
-export type DataMode = 'mock' | 'mixed' | 'live'
-
-/**
- * 数据源模式：`useMock` 代表其余仍跟随全局开关的模块，
- * 已实现的后端模块可被单独切到真实接口。
- */
-export function getDataMode(): DataMode {
-  const modules = [
-    apiConfig.useMock,
-    apiConfig.connectionsUseMock,
-    apiConfig.sqlUseMock,
-    apiConfig.databaseUseMock,
-    apiConfig.dashboardUseMock,
-  ]
-  const liveCount = modules.filter((useMock) => !useMock).length
-  if (liveCount === 0) return 'mock'
-  return liveCount === modules.length ? 'live' : 'mixed'
-}
 
 export class ApiError extends Error {
   readonly status: number
@@ -81,7 +37,7 @@ function buildUrl(path: string, query?: RequestOptions['query']) {
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, query, headers, timeoutMs = apiConfig.timeout, ...rest } = options
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs)
 
   try {
     const response = await fetch(buildUrl(path, query), {
@@ -103,9 +59,16 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
 
     if (response.status === 204) return undefined as T
+    if (!response.headers.get('content-type')?.includes('application/json')) {
+      throw new ApiError('后端未返回 JSON，请检查 API 地址及代理配置', 502)
+    }
     return (await response.json()) as T
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError('请求超时，请刷新确认操作结果', 408)
+    if (error instanceof TypeError) throw new ApiError('无法连接后端，请检查服务与 API 地址', 0)
+    throw error
   } finally {
-    window.clearTimeout(timer)
+    globalThis.clearTimeout(timer)
   }
 }
 

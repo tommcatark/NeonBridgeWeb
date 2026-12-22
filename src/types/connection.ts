@@ -40,6 +40,4 @@ export interface ConnectionTestResult {
   latencyMs: number
   serverVersion?: string
   message: string
-  /** True when the result is produced by the frontend mock adapter. */
-  mocked: boolean
 }

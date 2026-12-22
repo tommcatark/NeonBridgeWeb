@@ -22,7 +22,6 @@ import {
 } from 'lucide-react'
 import { EmptyState } from '@/components/common/EmptyState'
 import { useCatalog } from '@/hooks/useDatabase'
-import { apiConfig } from '@/services/api/client'
 import { useSettings } from '@/hooks/useSettings'
 import { useConnections } from '@/hooks/useConnections'
 import type { MigrationDraft, MigrationOptions } from '@/types/migration'
@@ -65,10 +64,10 @@ export function CreateMigrationModal({
   const [truncateTarget, setTruncateTarget] = useState(false)
   const [stepError, setStepError] = useState('')
 
-  const catalogQuery = useCatalog(open ? sourceId : undefined)
+  const sourceConnection = connections.find((item) => item.id === sourceId && item.role === 'source')
+  const targetConnection = connections.find((item) => item.id === targetId && item.role === 'target')
+  const catalogQuery = useCatalog(open ? sourceConnection?.id : undefined)
   const catalog = catalogQuery.data
-  const sourceConnection = connections.find((item) => item.id === sourceId)
-  const targetConnection = connections.find((item) => item.id === targetId)
 
   useEffect(() => {
     if (!open) return
@@ -120,7 +119,7 @@ export function CreateMigrationModal({
   const goNext = () => {
     setStepError('')
     if (step === 0) {
-      if (!sourceId || !targetId) {
+      if (!sourceConnection || !targetConnection) {
         setStepError('请选择源库与目标库连接')
         return
       }
@@ -146,6 +145,10 @@ export function CreateMigrationModal({
       setStepError('请输入任务名称')
       return
     }
+    if (!sourceConnection || !targetConnection || selectedRows.length !== selected.length) {
+      setStepError('连接或数据表已变化，请返回重新选择')
+      return
+    }
     const options: MigrationOptions = {
       concurrency: 1,
       batchSize,
@@ -154,8 +157,8 @@ export function CreateMigrationModal({
     }
     onSubmit({
       name: name.trim(),
-      sourceConnectionId: sourceId!,
-      targetConnectionId: targetId!,
+      sourceConnectionId: sourceConnection.id,
+      targetConnectionId: targetConnection.id,
       mode,
       tables: selected,
       options,
@@ -251,9 +254,7 @@ export function CreateMigrationModal({
               <span className="mono">{targetConnection?.name ?? '未选择目标库'}</span>
             </div>
             <p className="mt-1.5 text-2xs leading-5 text-ink-3">
-              {apiConfig.connectionsUseMock
-                ? '连接状态来自 Mock 数据。'
-                : '连接状态来自后端保存的数据库连接。'}
+              连接状态来自后端保存的数据库连接。
             </p>
           </div>
         </div>

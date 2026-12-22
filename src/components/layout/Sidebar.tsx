@@ -2,37 +2,21 @@ import { NavLink } from 'react-router-dom'
 import { Tooltip } from 'antd'
 import { ChevronsLeft, ChevronsRight, Database, Zap } from 'lucide-react'
 import { navigationGroups } from '@/config/navigation'
-import { getDataMode } from '@/services/api/client'
 import { useSettings } from '@/hooks/useSettings'
 import { useAppStore } from '@/stores/useAppStore'
 import { layoutMetrics } from '@/theme/antdTheme'
 
-const dataModeMeta = {
-  mock: {
-    label: 'MOCK',
-    dot: 'text-warning',
-    bar: 'bg-warning',
-    detail: '接口为 Mock 数据，未连接真实数据库',
-  },
-  mixed: {
-    label: '混合',
-    dot: 'text-running',
-    bar: 'bg-running',
-    detail: '连接与 SQL 已接入后端，其余模块仍为 Mock',
-  },
-  live: {
-    label: 'LIVE',
-    dot: 'text-success',
-    bar: 'bg-success',
-    detail: '全部数据来自后端 API',
-  },
+const dataMode = {
+  label: 'LIVE',
+  dot: 'text-success',
+  bar: 'bg-success',
+  detail: '全部数据来自后端 API',
 } as const
 
 export function Sidebar() {
   const { data: settings } = useSettings()
   const collapsed = useAppStore((state) => state.sidebarCollapsed)
   const toggleSidebar = useAppStore((state) => state.toggleSidebar)
-  const dataMode = dataModeMeta[getDataMode()]
   const width = collapsed ? layoutMetrics.sidebarCollapsedWidth : layoutMetrics.sidebarWidth
 
   return (
@@ -145,7 +129,6 @@ export function Sidebar() {
                 <Database size={11} />
                 <span className="font-mono">v0.1.0</span>
                 <span className="text-line-strong">·</span>
-                <span>Phase 6</span>
               </div>
               <button
                 type="button"

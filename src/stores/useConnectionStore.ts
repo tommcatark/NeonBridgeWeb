@@ -12,8 +12,6 @@ interface ConnectionState {
 export const useConnectionStore = create<ConnectionState>()(
   persist(
     (set) => ({
-      activeSourceId: 'conn-src-01',
-      activeTargetId: 'conn-tgt-01',
       setActive: (role, id) =>
         set(role === 'source' ? { activeSourceId: id } : { activeTargetId: id }),
       clearActive: (id) =>
@@ -22,6 +20,6 @@ export const useConnectionStore = create<ConnectionState>()(
           activeTargetId: state.activeTargetId === id ? undefined : state.activeTargetId,
         })),
     }),
-    { name: 'neonbridge.connections' },
+    { name: 'neonbridge.live.connections' },
   ),
 )

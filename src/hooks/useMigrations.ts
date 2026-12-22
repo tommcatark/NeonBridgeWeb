@@ -8,7 +8,6 @@ import {
   runMigrationAction,
 } from '@/services/api/migrationApi'
 import type { MigrationAction, MigrationDraft } from '@/types/migration'
-import { mockListMigrations } from '@/services/mock/migrations'
 
 export const migrationKeys = {
   all: ['migrations'] as const,
@@ -17,19 +16,19 @@ export const migrationKeys = {
   monitor: ['monitor', 'overview'] as const,
 }
 
-export function useMigrations(mock = false) {
+export function useMigrations() {
   return useQuery({
-    queryKey: [...migrationKeys.list(), { mock }],
-    queryFn: mock ? mockListMigrations : listMigrations,
+    queryKey: migrationKeys.list(),
+    queryFn: listMigrations,
     refetchInterval: (query) =>
-      !mock && query.state.data?.some((task) => task.status === 'running' || task.queued) ? 2000 : false,
+      query.state.data?.some((task) => task.status === 'running' || task.queued) ? 2000 : false,
   })
 }
 
-export function useMigrationDetail(id?: string, mock = false, autoRefresh = true) {
+export function useMigrationDetail(id?: string, autoRefresh = true) {
   return useQuery({
-    queryKey: [...migrationKeys.detail(id ?? ''), { mock }],
-    queryFn: () => getMigrationDetail(id!, mock),
+    queryKey: migrationKeys.detail(id ?? ''),
+    queryFn: () => getMigrationDetail(id!),
     enabled: Boolean(id),
     refetchOnWindowFocus: autoRefresh,
     refetchOnReconnect: autoRefresh,
@@ -42,14 +41,15 @@ export function useMonitorOverview() {
   return useQuery({
     queryKey: migrationKeys.monitor,
     queryFn: getMonitorOverview,
-    refetchOnWindowFocus: false,
+    refetchInterval: 3000,
     refetchOnReconnect: false,
   })
 }
 
-export function useMigrationMutations(mockMonitorActions = false) {
+export function useMigrationMutations() {
   const queryClient = useQueryClient()
   const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     void queryClient.invalidateQueries({ queryKey: migrationKeys.all })
     void queryClient.invalidateQueries({ queryKey: migrationKeys.monitor })
   }
@@ -60,7 +60,7 @@ export function useMigrationMutations(mockMonitorActions = false) {
   })
   const action = useMutation({
     mutationFn: ({ id, action }: { id: string; action: MigrationAction }) =>
-      runMigrationAction(id, action, mockMonitorActions),
+      runMigrationAction(id, action),
     onSuccess: invalidate,
   })
   const remove = useMutation({

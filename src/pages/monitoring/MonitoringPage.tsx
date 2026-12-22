@@ -34,7 +34,7 @@ export default function MonitoringPage() {
   const activeId =
     tasks.find((task) => task.id === selectedTaskId)?.id ?? tasks[0]?.id
 
-  const detailQuery = useMigrationDetail(activeId, false, false)
+  const detailQuery = useMigrationDetail(activeId)
 
   const handleAction = (next: MigrationAction) => {
     if (!activeId) return
@@ -49,7 +49,7 @@ export default function MonitoringPage() {
     }
 
     const writesData = next === 'start' || next === 'resume' || next === 'retry'
-    if (next !== 'cancel' && !(writesData && detailQuery.data?.task.options.truncateTarget)) {
+    if (next !== 'cancel' && !(writesData && detailQuery.data?.task.options.truncateTarget !== false)) {
       void executeAction()
       return
     }
