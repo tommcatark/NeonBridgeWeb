@@ -1,13 +1,11 @@
+import { useSettings } from '@/hooks/useSettings'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { App as AntdApp, Avatar, Badge, Button, Divider, Dropdown, Tooltip } from 'antd'
+import { Button, Divider, Tooltip } from 'antd'
 import {
   Bell,
   ChevronDown,
-  CircleUserRound,
   Command,
-  KeyRound,
-  LogOut,
   Moon,
   Plus,
   Server,
@@ -16,7 +14,6 @@ import {
   SquareTerminal,
 } from 'lucide-react'
 import { useTheme } from '@/hooks/useTheme'
-import { apiConfig } from '@/services/api/client'
 import { useConnections } from '@/hooks/useConnections'
 import { useConnectionStore } from '@/stores/useConnectionStore'
 import type { DatabaseConnection } from '@/types/connection'
@@ -54,7 +51,7 @@ function ConnectionChip({ label, connection }: { label: string; connection?: Dat
 
 export function TopBar() {
   const navigate = useNavigate()
-  const { message } = AntdApp.useApp()
+  const { data: settings } = useSettings()
   const { resolvedTheme, toggleTheme } = useTheme()
   const { data: connections = [] } = useConnections()
   const { activeSourceId, activeTargetId } = useConnectionStore()
@@ -72,22 +69,6 @@ export function TopBar() {
     return () => window.removeEventListener('keydown', openSqlWorkspace)
   }, [navigate])
 
-  const userMenu = {
-    items: [
-      { key: 'account', icon: <CircleUserRound size={13} />, label: '账号设置' },
-      { key: 'token', icon: <KeyRound size={13} />, label: 'API 令牌' },
-      { type: 'divider' as const },
-      { key: 'settings', icon: <Settings size={13} />, label: '系统设置' },
-      { key: 'logout', icon: <LogOut size={13} />, label: '退出登录', danger: true },
-    ],
-    onClick: ({ key }: { key: string }) => {
-      if (key === 'settings') navigate('/settings')
-      if (key === 'account') navigate('/settings')
-      if (key === 'token') message.info('API 令牌功能将在后端接入后开放')
-      if (key === 'logout') message.info('当前为 Mock 演示环境，无需退出登录')
-    },
-  }
-
   return (
     <header className="flex h-[52px] min-w-0 shrink-0 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur">
       <button
@@ -99,9 +80,9 @@ export function TopBar() {
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-line bg-surface-2 text-ink-2">
           <Server size={13} />
         </span>
-        <span className="hidden truncate text-sm font-medium text-ink sm:block">默认工作空间</span>
+        <span className="hidden truncate text-sm font-medium text-ink sm:block">{settings?.workspaceName ?? '工作空间'}</span>
         <span className="hidden rounded border border-line bg-surface-2 px-1 py-px font-mono text-2xs uppercase text-ink-3 md:block">
-          dev
+          {import.meta.env.MODE}
         </span>
         <ChevronDown size={12} className="hidden shrink-0 text-ink-3 sm:block" />
       </button>
@@ -161,33 +142,12 @@ export function TopBar() {
           />
         </Tooltip>
 
-        <Tooltip title={`通知 · ${apiConfig.useMock ? 'Mock 数据' : '已接入 API'}`}>
-          <Badge dot offset={[-4, 4]} color="#0D9488">
-            <Button
-              size="small"
-              type="text"
-              aria-label="通知"
-              icon={<Bell size={15} />}
-              onClick={() => message.info('暂无新通知（Mock）')}
-            />
-          </Badge>
+        <Tooltip title="执行日志">
+          <Button type="text" aria-label="执行日志" icon={<Bell size={15} />} onClick={() => navigate('/logs')} />
         </Tooltip>
-
-        <Dropdown menu={userMenu} trigger={['click']} placement="bottomRight">
-          <button
-            type="button"
-            className="ml-0.5 flex items-center gap-2 rounded-md py-0.5 pl-0.5 pr-1 transition-colors hover:bg-hover"
-          >
-            <Avatar size={24} style={{ backgroundColor: '#0D9488', fontSize: 11, fontWeight: 600 }}>
-              AD
-            </Avatar>
-            <div className="hidden text-left leading-none xl:block">
-              <div className="text-xs font-medium text-ink">admin</div>
-              <div className="mt-0.5 text-2xs text-ink-3">Owner</div>
-            </div>
-            <ChevronDown size={12} className="hidden text-ink-3 xl:block" />
-          </button>
-        </Dropdown>
+        <Tooltip title="系统设置">
+          <Button type="text" aria-label="系统设置" icon={<Settings size={15} />} onClick={() => navigate('/settings')} />
+        </Tooltip>
       </div>
     </header>
   )

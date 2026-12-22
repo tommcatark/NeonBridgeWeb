@@ -17,10 +17,9 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { MockTag, LiveTag } from '@/components/common/MockTag'
+import { LiveTag } from '@/components/common/LiveTag'
 import { EmptyState } from '@/components/common/EmptyState'
 import { ConnectionFormModal } from '@/components/database/ConnectionFormModal'
-import { apiConfig } from '@/services/api/client'
 import { connectionStatusMap } from '@/components/database/connectionMeta'
 import { useConnectionMutations, useConnections } from '@/hooks/useConnections'
 import { useConnectionStore } from '@/stores/useConnectionStore'
@@ -286,7 +285,7 @@ export default function ConnectionsPage() {
       <PageHeader
         title="连接管理"
         description="管理 PostgreSQL 和 Neon 连接。每个迁移任务可单独选择读取和写入的数据库。"
-        badge={apiConfig.connectionsUseMock ? <MockTag /> : <LiveTag />}
+        badge={<LiveTag />}
         actions={
           <>
             <Tooltip title="重新拉取连接列表">

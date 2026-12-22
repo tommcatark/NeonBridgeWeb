@@ -22,7 +22,11 @@ export function useConnections() {
 
 export function useConnectionMutations() {
   const queryClient = useQueryClient()
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: connectionKeys.all })
+  const invalidate = () => Promise.all(
+    [connectionKeys.all, ['dashboard'], ['catalog'], ['table-detail']].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  )
 
   const create = useMutation({
     mutationFn: (draft: ConnectionDraft) => createConnection(draft),

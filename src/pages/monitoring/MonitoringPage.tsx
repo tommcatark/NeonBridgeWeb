@@ -34,7 +34,7 @@ export default function MonitoringPage() {
   const activeId =
     tasks.find((task) => task.id === selectedTaskId)?.id ?? tasks[0]?.id
 
-  const detailQuery = useMigrationDetail(activeId, false, false)
+  const detailQuery = useMigrationDetail(activeId)
 
   const handleAction = (next: MigrationAction) => {
     const task = detailQuery.data?.task

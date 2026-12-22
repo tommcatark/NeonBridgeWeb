@@ -61,16 +61,11 @@ export function SqlExecutionPanel({ execution, running }: SqlExecutionPanelProps
           <div className="flex h-full min-h-[180px] flex-col items-center justify-center px-6 text-center">
             <CheckCircle2 size={24} className="text-success" />
             <h3 className="mt-3 text-sm font-medium text-ink">
-              {execution.mocked ? 'Mock 执行完成' : '执行完成'}
+              {'执行完成'}
             </h3>
             <p className="mt-1 text-xs text-ink-3">
               {execution.affectedRows !== undefined ? `影响行数：${execution.affectedRows}` : '语句已执行，无返回结果集'}
             </p>
-            {execution.mocked && (
-              <p className="mt-2 max-w-md text-2xs leading-5 text-warning">
-                当前仅模拟执行状态，未对真实数据库执行任何数据或结构变更。
-              </p>
-            )}
           </div>
         )}
       </div>

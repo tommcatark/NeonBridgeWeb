@@ -1,5 +1,4 @@
-import { apiClient, apiConfig } from './client'
-import { mockGetDashboard } from '@/services/mock/dashboard'
+import { apiClient } from './client'
 import type {
   DashboardMetrics,
   MigrationTaskSummary,
@@ -15,7 +14,5 @@ export interface DashboardData {
 }
 
 export function getDashboard(): Promise<DashboardData> {
-  return apiConfig.dashboardUseMock
-    ? mockGetDashboard()
-    : apiClient.get<DashboardData>('/dashboard')
+  return apiClient.get<DashboardData>('/dashboard')
 }

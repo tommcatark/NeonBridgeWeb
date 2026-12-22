@@ -11,11 +11,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true,
+    host: 'localhost',
     // 开发期把 /api 转发到 Spring Boot；生产环境由同源网关或 VITE_API_BASE_URL 指定。
     proxy: {
       '/api': {
-        target: 'http://localhost:8086',
+        target: 'http://127.0.0.1:8086',
         changeOrigin: true,
       },
     },

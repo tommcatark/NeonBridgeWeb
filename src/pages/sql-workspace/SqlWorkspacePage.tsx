@@ -3,13 +3,12 @@ import { useMutation } from '@tanstack/react-query'
 import { App as AntdApp, Button, Select, Tabs, Tooltip } from 'antd'
 import { Code2, Play, Save } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
-import { MockTag, LiveTag } from '@/components/common/MockTag'
+import { LiveTag } from '@/components/common/LiveTag'
 import { SqlEditor } from '@/components/sql-editor/SqlEditor'
 import { SqlExecutionPanel } from '@/components/sql-editor/SqlExecutionPanel'
 import { useConnections } from '@/hooks/useConnections'
 import { useSettings } from '@/hooks/useSettings'
 import { executeSql, isReadOnlyQuery } from '@/services/api/sqlApi'
-import { apiConfig } from '@/services/api/client'
 import { useSqlStore, type SqlTab } from '@/stores/useSqlStore'
 import type { SqlQueryPayload } from '@/types/sql'
 
@@ -62,7 +61,7 @@ export default function SqlWorkspacePage() {
     onSuccess: (execution, variables) => {
       setExecution(variables.tabId, execution)
       if (execution.status === 'success') {
-        const label = execution.mocked ? 'Mock 查询完成' : '查询完成'
+        const label = '查询完成'
         message.success(execution.result ? `${label}，返回 ${execution.result.rowCount} 行` : `${label}，无结果集`)
       } else {
         message.error('SQL 执行失败，请查看错误详情')
@@ -75,7 +74,6 @@ export default function SqlWorkspacePage() {
         durationMs: Date.now() - variables.startedAt,
         executedAt: new Date().toISOString(),
         errorMessage: error.message,
-        mocked: false,
       })
       message.error(error.message)
     },
@@ -85,6 +83,10 @@ export default function SqlWorkspacePage() {
 
   const runQuery = (tab: SqlTab = activeTab) => {
     if (tab.running || executeMutation.isPending) return
+    if (!activeConnection) {
+      message.warning('请先选择数据库连接')
+      return
+    }
     if (!tab.sql.trim()) {
       message.warning('请输入需要执行的 SQL')
       return
@@ -111,10 +113,10 @@ export default function SqlWorkspacePage() {
       <PageHeader
         title="数据查询"
         description="执行 PostgreSQL 只读查询并查看结果。写入和表结构变更可在「数据操作」中执行。"
-        badge={apiConfig.sqlUseMock ? <MockTag /> : <LiveTag />}
+        badge={<LiveTag />}
         actions={
           <Select
-            value={connectionId}
+            value={activeConnection?.id} placeholder="请选择连接"
             loading={connectionsLoading}
             disabled={executeMutation.isPending}
             onChange={setConnectionId}
@@ -167,7 +169,7 @@ export default function SqlWorkspacePage() {
             <Code2 size={14} className="shrink-0 text-accent" />
             <span className="font-medium text-ink-2">PostgreSQL</span>
             <span className="hidden h-3 w-px bg-line sm:block" />
-            <span className="hidden truncate sm:block">{activeConnection?.name ?? connectionId}</span>
+            <span className="hidden truncate sm:block">{activeConnection?.name ?? '未选择连接'}</span>
             <span className="hidden text-2xs text-ink-3 md:inline">草稿自动保存</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">

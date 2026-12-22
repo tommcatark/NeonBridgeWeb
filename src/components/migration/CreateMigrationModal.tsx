@@ -4,7 +4,7 @@ import { ArrowRightLeft } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { getMigrationTables } from '@/services/api/databaseApi'
 import type { DatabaseConnection } from '@/types/connection'
-import { apiClient, apiConfig } from '@/services/api/client'
+import { apiClient } from '@/services/api/client'
 import { useSettings } from '@/hooks/useSettings'
 import { useConnections } from '@/hooks/useConnections'
 import { defaultConnectionPair } from '@/stores/useConnectionStore'
@@ -208,7 +208,6 @@ function Editor({ submitting, editing, copying, defaultSourceId, defaultTargetId
             value={to} onChange={v => direction(from, v)} /></div>
         </div>
         {!distinct && <Alert type="warning" message="请选择两个不同的数据库" />}
-        {apiConfig.connectionsUseMock && <Alert type="warning" message="当前使用模拟连接，请切换到真实连接后读取字段。" />}
         <p className="text-ink-3">每次迁移一张表。更换连接会重置映射和写入策略，切换源库还会清空源查询。</p>
       </>}
       {step === 1 && <>
