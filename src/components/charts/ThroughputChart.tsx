@@ -1,19 +1,39 @@
 import { useMemo } from 'react'
 import type { EChartsOption } from 'echarts'
+import dayjs from 'dayjs'
 import type { ThroughputPoint } from '@/types/dashboard'
+import type { MigrationProgressPoint } from '@/types/migration'
 import { useTheme } from '@/hooks/useTheme'
 import { EChart } from './EChart'
 
-export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
+type ThroughputChartProps =
+  | { variant: 'weekly'; data: ThroughputPoint[]; height?: number }
+  | { variant: 'live'; data: MigrationProgressPoint[]; height?: number }
+
+export function ThroughputChart({ variant, data, height }: ThroughputChartProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === 'dark'
+  const live = variant === 'live'
 
   const option = useMemo<EChartsOption>(() => {
     const axisColor = isDark ? '#6F7A86' : '#80909A'
     const splitColor = isDark ? '#1E262D' : '#EDF0F3'
+    const labels = live
+      ? data.map(point => dayjs(point.at).format('HH:mm:ss'))
+      : data.map(point => point.label)
+    const secondary = live
+      ? data.map(point => point.megabytesPerSecond ?? '-')
+      : data.map(point => point.gigabytes)
+    const showSecondary = !live || secondary.some(value => value !== '-')
+    const symbols = live ? {} : { symbol: 'circle', symbolSize: 5 }
+    const areaColor = live
+      ? (isDark ? 'rgba(45,212,191,0.26)' : 'rgba(13,148,136,0.18)')
+      : (isDark ? 'rgba(45,212,191,0.28)' : 'rgba(13,148,136,0.20)')
     return {
-      animationDuration: 400,
-      grid: { left: 52, right: 48, top: 32, bottom: 26 },
+      animationDuration: live ? 320 : 400,
+      grid: live
+        ? { left: 50, right: 46, top: 30, bottom: 24 }
+        : { left: 52, right: 48, top: 32, bottom: 26 },
       tooltip: {
         trigger: 'axis',
         backgroundColor: isDark ? '#1A2129' : '#FFFFFF',
@@ -31,11 +51,13 @@ export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
       },
       xAxis: {
         type: 'category',
-        data: data.map((point) => point.label),
+        data: labels,
         boundaryGap: false,
         axisLine: { lineStyle: { color: splitColor } },
         axisTick: { show: false },
-        axisLabel: { color: axisColor, fontSize: 10, fontFamily: 'JetBrains Mono, monospace' },
+        axisLabel: {
+          color: axisColor, fontSize: 10, fontFamily: 'JetBrains Mono, monospace', hideOverlap: live,
+        },
       },
       yAxis: [
         {
@@ -45,13 +67,17 @@ export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
           axisLabel: {
             color: axisColor,
             fontSize: 10,
-            formatter: (value: number) => `${Math.round(value / 1000)}k`,
+            formatter: (value: number) => {
+              if (!live) return `${Math.round(value / 1000)}k`
+              return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
+            },
           },
           splitLine: { lineStyle: { color: splitColor } },
         },
         {
           type: 'value',
-          name: 'GB',
+          name: live ? 'MB/s' : 'GB',
+          show: showSecondary,
           nameTextStyle: { color: axisColor, fontSize: 10 },
           axisLabel: { color: axisColor, fontSize: 10 },
           splitLine: { show: false },
@@ -59,13 +85,12 @@ export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
       ],
       series: [
         {
-          name: '迁移行速率',
+          name: live ? '写入速率' : '迁移行速率',
           type: 'line',
           smooth: true,
-          symbol: 'circle',
-          symbolSize: 5,
-          showSymbol: false,
-          data: data.map((point) => point.rowsPerSecond),
+          ...symbols,
+          showSymbol: live,
+          data: data.map(point => point.rowsPerSecond),
           lineStyle: { width: 2, color: '#0D9488' },
           itemStyle: { color: '#0D9488' },
           areaStyle: {
@@ -76,27 +101,32 @@ export function ThroughputChart({ data }: { data: ThroughputPoint[] }) {
               x2: 0,
               y2: 1,
               colorStops: [
-                { offset: 0, color: isDark ? 'rgba(45,212,191,0.28)' : 'rgba(13,148,136,0.20)' },
+                { offset: 0, color: areaColor },
                 { offset: 1, color: 'rgba(13,148,136,0)' },
               ],
             },
           },
         },
-        {
-          name: '迁移数据量',
-          type: 'line',
+        ...(showSecondary ? [{
+          name: live ? '吞吐带宽' : '迁移数据量',
+          type: 'line' as const,
           yAxisIndex: 1,
           smooth: true,
-          symbol: 'circle',
-          symbolSize: 5,
+          ...symbols,
           showSymbol: false,
-          data: data.map((point) => point.gigabytes),
-          lineStyle: { width: 1.6, type: 'dashed', color: '#2563EB' },
+          data: secondary,
+          lineStyle: { width: live ? 1.5 : 1.6, type: 'dashed' as const, color: '#2563EB' },
           itemStyle: { color: '#2563EB' },
-        },
+        }] : []),
       ],
     }
-  }, [data, isDark])
+  }, [data, isDark, live])
 
-  return <EChart option={option} height={252} ariaLabel="近 7 天迁移行速率与数据量趋势图" />
+  return (
+    <EChart
+      option={option}
+      height={height ?? (live ? 224 : 252)}
+      ariaLabel={live ? '迁移写入速率与吞吐带宽实时趋势图' : '近 7 天迁移行速率与数据量趋势图'}
+    />
+  )
 }

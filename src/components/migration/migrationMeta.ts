@@ -53,10 +53,6 @@ export function availableActions(status: LifecycleStatus): MigrationAction[] {
   return actionOrder[status]
 }
 
-export function primaryAction(status: LifecycleStatus): MigrationAction | undefined {
-  return actionOrder[status][0]
-}
-
 const rowFormatter = new Intl.NumberFormat('zh-CN')
 
 export const formatRows = (value: number) => rowFormatter.format(value)
@@ -96,6 +92,10 @@ export function progressBarClass(status: LifecycleStatus): string {
 
 export const cleaningLabels = {
   pending: '未执行', running: '清洗中', success: '清洗成功', failed: '清洗失败', unknown: '清洗结果待核对',
+}
+
+export function batchBusy(task: MigrationTask) {
+  return Boolean(task.queued || task.status === 'running' || task.status === 'paused')
 }
 
 export function resultLabel(task: Pick<MigrationTask, 'cleaningStatus' | 'queued'>) {

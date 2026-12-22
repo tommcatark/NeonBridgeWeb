@@ -118,7 +118,7 @@ export default function DashboardPage() {
               ) : error ? (
                 <EmptyState icon={CircleAlert} title="吞吐数据不可用" description="请重试加载工作台数据" />
               ) : (
-                <ThroughputChart data={data?.throughput ?? []} />
+                <ThroughputChart variant="weekly" data={data?.throughput ?? []} />
               )}
             </div>
           </section>

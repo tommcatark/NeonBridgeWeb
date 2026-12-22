@@ -16,6 +16,7 @@ import { StatCard } from '@/components/common/StatCard'
 import { MigrationDetailPanel } from '@/components/migration/MigrationDetailPanel'
 import { EmptyState } from '@/components/common/EmptyState'
 import { CreateMigrationModal } from '@/components/migration/CreateMigrationModal'
+import { MigrationBatchPanel } from '@/components/migration/MigrationBatchPanel'
 import { MigrationTaskTable } from '@/components/migration/MigrationTaskTable'
 import { actionMeta, actionWarning } from '@/components/migration/migrationMeta'
 import { useMigrationDetail, useMigrationMutations, useMigrations } from '@/hooks/useMigrations'
@@ -55,6 +56,7 @@ export default function MigrationsPage() {
     else next.delete('new')
     setParams(next, { replace: true })
   }
+  const [selected, setSelected] = useState<string[]>([])
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [keyword, setKeyword] = useState('')
 
@@ -91,6 +93,7 @@ export default function MigrationsPage() {
       onOk: async () => {
         try {
           await remove.mutateAsync(task.id)
+        setSelected(ids => ids.filter(id => id !== task.id))
           message.success('迁移任务已删除')
         } catch (deleteError) {
           message.error(deleteError instanceof Error ? deleteError.message : '删除失败')
@@ -210,7 +213,7 @@ export default function MigrationsPage() {
               size="small"
               value={statusFilter}
               options={filterOptions}
-              onChange={(value) => setStatusFilter(value as StatusFilter)}
+              onChange={(value) => { setStatusFilter(value as StatusFilter); setSelected([]) }}
             />
             <span className="font-mono text-2xs text-ink-3">
               {filteredTasks.length} / {tasks.length}
@@ -218,7 +221,7 @@ export default function MigrationsPage() {
           </div>
           <Input
             value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
+            onChange={(event) => { setKeyword(event.target.value); setSelected([]) }}
             allowClear
             size="small"
             className="w-[220px]"
@@ -228,8 +231,12 @@ export default function MigrationsPage() {
           />
         </div>
 
+        {!error && <MigrationBatchPanel tasks={tasks} selected={selected}
+          clear={() => setSelected([])} openTask={setDetailId} />}
         {!error && (
           <MigrationTaskTable
+            selected={selected}
+            onSelect={setSelected}
             tasks={filteredTasks}
             loading={isLoading}
             deletePendingId={remove.isPending ? remove.variables : undefined}

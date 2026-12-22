@@ -15,7 +15,7 @@ import dayjs from 'dayjs'
 import type { MigrationAction, MigrationTaskDetail } from '@/types/migration'
 import { EmptyState } from '@/components/common/EmptyState'
 import { StatusBadge } from '@/components/common/StatusBadge'
-import { MigrationSpeedChart } from '@/components/charts/MigrationSpeedChart'
+import { ThroughputChart } from '@/components/charts/ThroughputChart'
 import {
   actionMeta,
   availableActions,
@@ -356,7 +356,7 @@ export function MigrationDetailPanel({
             </div>
           </div>
           {series.length > 0 ? (
-            <MigrationSpeedChart data={series} height={200} />
+            <ThroughputChart variant="live" data={series} height={200} />
           ) : (
             <EmptyState icon={Gauge} title="暂无速率采样" description="完成一张表后记录该表的平均速率" />
           )}

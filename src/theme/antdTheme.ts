@@ -2,32 +2,6 @@ import type { ThemeConfig } from 'antd'
 import { theme as antdTheme } from 'antd'
 import type { ResolvedTheme } from '@/types/common'
 
-/** Semantic palette shared by charts, badges and inline indicators. */
-export const statusColors = {
-  success: '#16A34A',
-  warning: '#D97706',
-  danger: '#DC2626',
-  running: '#2563EB',
-  idle: '#94A3B8',
-} as const
-
-export const statusColorsDark = {
-  success: '#22C55E',
-  warning: '#F59E0B',
-  danger: '#F87171',
-  running: '#60A5FA',
-  idle: '#64748B',
-} as const
-
-export const chartPalette = [
-  '#0D9488',
-  '#2563EB',
-  '#7C3AED',
-  '#D97706',
-  '#DB2777',
-  '#0891B2',
-] as const
-
 export const layoutMetrics = {
   sidebarWidth: 236,
   sidebarCollapsedWidth: 64,

@@ -12,8 +12,3 @@ export type LifecycleStatus =
   | 'warning'
   | 'failed'
   | 'cancelled'
-
-export interface PageMeta {
-  title: string
-  description?: string
-}

@@ -11,7 +11,7 @@ NeonBridge 是面向 PostgreSQL 到 Neon PostgreSQL 场景的数据迁移控制�
 | 元数据库 | 默认 `127.0.0.1:5432/neonbridge_meta` | PostgreSQL，保存连接配置和迁移任务相关元数据 |
 | 源库与目标库 | 通过连接管理页面配置 | 后端使用保存的连接配置访问业务数据库 |
 
-开发环境的数据路径是浏览器 → Vite（5173）→ `/api` 代理 → Spring Boot（8086）→ 元数据库或选定的业务数据库。需要模拟的模块直接使用前端 Mock 服务。
+开发环境的数据路径是浏览器 → Vite（5173）→ `/api` 代理 → Spring Boot（8086）→ 元数据库或选定的业务数据库。操作界面由 DataToolWeb 单独提供。8086 端口的根路径返回 404，后端状态可以通过 /api/dashboard 确认。
 
 ## 本地启动与联调
 
@@ -29,7 +29,7 @@ $env:NEONBRIDGE_META_DB_NAME = 'neonbridge_meta'
 $env:NEONBRIDGE_META_DB_USERNAME = 'postgres'
 $env:NEONBRIDGE_META_DB_PASSWORD = '<元数据库密码>'
 $env:NEONBRIDGE_SECRET_KEY = '<应用密钥>'
-mvn spring-boot:run
+mvn clean spring-boot:run
 ```
 
 应用密钥用于保护保存的数据库连接密码。使用已有元数据库时，沿用原有应用密钥。元库参数以 `src/main/resources/application.yml` 为准。
@@ -44,28 +44,15 @@ npm.cmd ci
 npm.cmd run dev -- --host 127.0.0.1 --strictPort
 ```
 
-打开 [前端首页](http://127.0.0.1:5173/)。该命令把开发服务器绑定到本机 IPv4 地址，并在 5173 被占用时直接报错。开发代理由 `vite.config.ts` 配置，默认将 `/api` 转发到 `http://localhost:8086`。
+打开 [前端首页](http://127.0.0.1:5173/)。该命令把开发服务器绑定到本机 IPv4 地址，并在 5173 被占用时直接报错。开发代理由 `vite.config.ts` 配置，默认将 `/api` 转发到 `http://127.0.0.1:8086`。
 
-### 3. 选择数据模式
+### 3. 验证链路
 
-在前端根目录的 `.env.local` 中配置以下变量，修改后重启 Vite。此配置让已有后端接口的模块使用真实数据，其余页面继续使用 Mock。
-
-```dotenv
-VITE_API_BASE_URL=/api
-VITE_USE_MOCK=true
-VITE_USE_MOCK_CONNECTIONS=false
-VITE_USE_MOCK_DATABASE=false
-VITE_USE_MOCK_DASHBOARD=false
-VITE_USE_MOCK_SQL=false
-```
-
-未设置模块开关时，该模块继承全局开关。迁移任务、监控、校验、执行日志和系统设置始终使用真实接口。请同时让连接管理和数据库浏览使用真实数据，以便选到已保存的连接和表。
-
-### 4. 验证链路
+开发环境默认使用 `/api`，无需设置模拟数据开关。若修改了 `VITE_API_BASE_URL`，请重启 Vite。
 
 ```powershell
 curl.exe -i http://127.0.0.1:5173/
-curl.exe -i http://localhost:8086/api/connections
+curl.exe -i http://127.0.0.1:8086/api/connections
 curl.exe -i http://127.0.0.1:5173/api/connections
 ```
 
@@ -81,7 +68,7 @@ curl.exe -i http://127.0.0.1:5173/api/connections
 | 数据库浏览 `/browser` | `GET /api/connections/{id}/catalog` 查看目录，`GET /api/connections/{id}/tables/{schema}/{table}` 查看表详情 |
 | SQL 工作台 `/sql` | `POST /api/sql/execute`，请求包含 `connectionId`、`sql` 和可选的 `maxRows` |
 | 数据操作 `/data-operations` | 拖入「执行 SQL」组件，选择数据源并保存。支持将 PostgreSQL SQL 整段发送或逐条执行，控制台显示执行结果和少量查询结果预览 |
-| 迁移任务 `/migrations` | 提供任务管理和 `POST /api/migrations/{id}/{action}`，支持启动、暂停、恢复、取消和重试。V4 脚本增加执行控制和表级进度 |
+| 迁移任务 `/migrations` | 提供任务管理和 `POST /api/migrations/{id}/{action}`，支持启动、暂停、恢复、取消和重试。多选后支持批量执行、保存组合和批量删除，已排队、运行和暂停的任务不可选 |
 | 监控 `/monitor` | `GET /api/monitor/overview` 提供真实任务概览，任务详情提供表级提交记录、写入速率和运行结果。V6 脚本为新提交的表记录采样 |
 | 校验 `/validation` | 对迁移任务的所选表执行真实只读校验，支持行数、主键、抽样、校验和及全量模式。V7 保存运行状态和结果 |
 | 日志 `/logs` | `GET /api/logs` 查询迁移、校验和 SQL 执行记录，可按级别、任务和关键词筛选。V8 新增日志存储 |
@@ -93,22 +80,30 @@ curl.exe -i http://127.0.0.1:5173/api/connections
 
 在任务详情中启动迁移。后台按表串行复制，每张表单独提交。目标表和所需索引应提前创建，源表和目标表需同名且列类型兼容。目标账号需要读写 `public._neonbridge_migration_commits` 的权限。执行器会在首次运行时创建该表，目标账号没有建表权限时需提前由管理员创建并授权。
 
-暂停会等待当前表提交，恢复继续未完成的表。取消会尽快回滚尚未提交的表，已经提交的表会保留。重试会核对目标库的提交记录并跳过已完成的表。全量复制、进度和控制都从迁移任务详情操作。
+暂停会等待当前表提交，恢复继续未完成的表。取消会尽快回滚尚未提交的表，已经提交的表会保留。重试会核对目标库的提交记录并跳过已完成的表。在任务表格上方查看批次进度，点击任务名查看具体进度和日志。
 
 ## 代码导航
 
 | 查找内容 | 位置 |
 | --- | --- |
 | 前端路由和页面 | `DataToolWeb/src/router/index.tsx`、`src/pages/` |
-| 前端 HTTP 客户端、模块 API、模拟数据 | `DataToolWeb/src/services/api/client.ts`、`src/services/api/`、`src/services/mock/` |
+| 前端 HTTP 客户端、模块 API、浏览器测试 | `DataToolWeb/src/services/api/client.ts`、`src/services/api/`、`scripts/console.test.mjs` |
 | 后端入口及基础配置 | `DataTool/src/main/java/com/neonbridge/NeonBridgeApplication.java`、同包下 `config/` |
 | 后端业务模块 | `com.neonbridge` 下的 `connection/`、`catalog/`、`sql/`、`dashboard/`、`migration/` |
 | 后端配置和数据库版本脚本 | `DataTool/src/main/resources/application.yml`、`db/migration/` |
 
-Flyway 的 V1 脚本建立连接和迁移任务表，V2 扩展迁移模型并加入迁移对象、字段映射和运行记录表。
+Flyway 的 V1 脚本建立连接和迁移任务表，V2 加入迁移对象、字段映射和运行记录表，V16 加入任务组合、批次顺序和失败停止机制。
 
 ## 构建
 
-前端执行 `npm.cmd run typecheck` 检查类型，执行 `npm.cmd run build` 生成 `dist/`，也可以执行 `npm.cmd run preview` 预览构建结果。生产环境使用同源网关转发 `/api`，或在构建时用 `VITE_API_BASE_URL` 指定 API 地址。静态站点需为前端路由配置回退到 `index.html`。
+浏览器测试在 DataToolWeb 执行 `npm.cmd run test:browser`，使用模拟接口。浏览器安装方式见 [前端 README](../README.md)。前端执行 `npm.cmd run typecheck` 检查类型，执行 `npm.cmd run build` 生成 `dist/`，也可以执行 `npm.cmd run preview` 预览构建结果。生产环境使用同源网关转发 `/api`，或在构建时用 `VITE_API_BASE_URL` 指定 API 地址。静态站点需为前端路由配置回退到 `index.html`。
 
 后端在 `DataTool` 目录执行 `mvn clean package`，构建产物位于 `target/`。启动命令为 `java -jar target/neonbridge-datatool-0.0.1-SNAPSHOT.jar`，运行时仍需提供元数据库和应用密钥配置。
+
+## 批量迁移
+
+在「迁移任务」选中多个可操作任务，点击「批量执行」，检查自动排序和写入风险后确认。父表优先，其余按创建时间排序，不能手动拖拽。自定义清洗 SQL 的依赖需要人工核对。后端会逐个执行，失败或取消后停止，已成功的任务不会回滚。
+
+常用选择可以「保存组合」。选择已保存的组合并点击「执行组合」，系统会按各任务最新配置重新预览。若组合里的任务已删除，请重新选择并保存。删除组合会保留任务，批量删除任务会移除执行历史并保留目标库业务数据。
+
+前端通过 `/api/migration-batches` 查询组合和批次、提交执行。子路径 `/preview` 预览顺序，`/delete` 批量删除任务，`/groups` 保存组合，`/groups/{id}` 删除组合。

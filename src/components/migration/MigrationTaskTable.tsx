@@ -6,6 +6,7 @@ import dayjs from 'dayjs'
 import type { MigrationTask } from '@/types/migration'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import {
+  batchBusy,
   formatRows,
   modeLabels,
   phaseLabels,
@@ -15,6 +16,8 @@ import {
 
 interface MigrationTaskTableProps {
   tasks: MigrationTask[]
+  selected: string[]
+  onSelect: (ids: string[]) => void
   loading?: boolean
   deletePendingId?: string
   emptyState?: ReactNode
@@ -25,6 +28,8 @@ interface MigrationTaskTableProps {
 
 export function MigrationTaskTable({
   tasks,
+  selected,
+  onSelect,
   loading,
   deletePendingId,
   emptyState,
@@ -144,7 +149,7 @@ export function MigrationTaskTable({
                     key: 'delete',
                     label: '删除任务',
                     danger: true,
-                    disabled: record.status === 'running' || Boolean(deletePendingId),
+                    disabled: batchBusy(record) || Boolean(deletePendingId),
                   },
                 ],
                 onClick: ({ key }) => {
@@ -170,11 +175,16 @@ export function MigrationTaskTable({
       rowKey="id"
       size="small"
       tableLayout="fixed"
+      rowSelection={{
+        selectedRowKeys: selected,
+        onChange: keys => onSelect(keys.map(String)),
+        getCheckboxProps: task => ({ disabled: batchBusy(task), 'aria-label': '选择任务 ' + task.name }),
+      }}
       columns={columns}
       dataSource={tasks}
       loading={loading}
       pagination={false}
-      scroll={{ x: 986 }}
+      scroll={{ x: 1026 }}
       locale={{ emptyText: emptyState }}
       rowClassName="align-top"
     />
