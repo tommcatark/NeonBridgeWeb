@@ -46,5 +46,10 @@ export const batchesApi = {
   remove: (tasks: MigrationTask[]) => apiClient.post<void>(url + '/delete', refs(tasks)),
   saveGroup: (name: string, tasks: MigrationTask[]) =>
     apiClient.post<{ id: string }>(url + '/groups', { name, tasks: refs(tasks) }),
+  updateGroup: (group: TaskGroup, tasks: MigrationTask[]) =>
+    apiClient.put<void>(url + '/groups/' + encodeURIComponent(group.id), {
+      previousTaskIds: group.members.map(member => member.id),
+      tasks: refs(tasks),
+    }),
   removeGroup: (id: string) => apiClient.delete(url + '/groups/' + encodeURIComponent(id)),
 }

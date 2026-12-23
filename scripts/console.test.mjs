@@ -504,6 +504,86 @@ test('取消组合后可继续，未知清洗结果和已有后续批次禁止�
   assert.equal(await button(page, '从头执行').count(), 0)
 })
 
+async function chooseGroup(page) {
+  await page.locator('.ant-select[aria-label="任务组合"] .ant-select-selector').click()
+  await page.locator('.ant-select-item-option-content:visible').filter({ hasText: group.name }).click()
+}
+
+test('编辑组合支持搜索增减成员，保留原批次和已移出的任务', async t => {
+  const extra = { ...other, id: 'next', name: '新增资料' }
+  const tasks = [...batchTasks.slice(0, 2), extra]
+  let saved = group
+  const batch = { id: 'before-edit', groupId: group.id, createdAt: '2026-12-01T01:02:03Z', steps: [
+    { taskId: task.id, name: task.name, status: 'success' },
+    { taskId: other.id, name: other.name, status: 'failed' },
+  ] }
+  const page = await open(t, '/migrations', {
+    'GET /migrations': tasks,
+    'GET /migration-batches': () => ({ groups: [saved], batches: [batch] }),
+    'PUT /migration-batches/groups/g': payload => {
+      saved = { ...group, members: payload.tasks.map(ref => tasks.find(t => t.id === ref.id)) }
+      return {}
+    },
+    'POST /migration-batches/preview': refs => refs,
+    'POST /migration-batches/before-edit/continue/preview': [{ task: other, action: 'retry' }],
+  })
+  await chooseGroup(page)
+  const modal = page.getByRole('dialog')
+  const member = name => modal.getByRole('checkbox', { name: '组合任务 ' + name })
+  await button(page, '编辑组合').click()
+  assert.ok(await member(task.name).isChecked())
+  assert.ok(await member(other.name).isChecked())
+  assert.ok(await button(modal, '保存修改').isDisabled())
+  await member(task.name).uncheck()
+  await member(other.name).uncheck()
+  assert.ok(await button(modal, '保存修改').isDisabled())
+  await member(task.name).check()
+  await modal.getByLabel('搜索组合任务').fill('新增资料')
+  await member(extra.name).check()
+  await modal.getByText('新增 1 · 移出 1').waitFor()
+  const update = request(page, 'PUT', '/migration-batches/groups/g')
+  await button(modal, '保存修改').click()
+  assert.deepEqual((await update).postDataJSON(), {
+    previousTaskIds: [task.id, other.id], tasks: [selection[0], { id: extra.id, version: 3 }],
+  })
+  await modal.waitFor({ state: 'hidden' })
+  await button(page, '继续原批次').click()
+  await modal.getByText(/将按原批次的任务清单执行/).waitFor()
+  await modal.getByText('2. 主表任务').waitFor()
+  await modal.getByRole('button', { name: /取\s*消/ }).click()
+  await modal.waitFor({ state: 'hidden' })
+  await page.reload()
+  await chooseGroup(page)
+  assert.ok(await selectTask(page, other.name).isVisible())
+  const preview = request(page, 'POST', '/migration-batches/preview')
+  await button(page, '执行组合').click()
+  assert.deepEqual((await preview).postDataJSON(), [selection[0], { id: extra.id, version: 3 }])
+  await modal.getByText('2. 新增资料').waitFor()
+})
+
+test('组合成员被删除后可原地修复，取消编辑不提交', async t => {
+  let changed = false
+  const page = await open(t, '/migrations', {
+    'GET /migrations': [task],
+    'POST /migration-batches/preview': refs => refs,
+    'GET /migration-batches': () => ({ groups: [{ ...group, members: changed ? [task] : [task, { id: null, name: '已移除任务' }] }], batches: [] }),
+    'PUT /migration-batches/groups/g': () => { changed = true; return {} },
+  })
+  await chooseGroup(page)
+  assert.ok(await button(page, '执行组合').isDisabled())
+  await button(page, '编辑组合').click()
+  const modal = page.getByRole('dialog')
+  await modal.getByText(/保存时将移除已删除的任务/).waitFor()
+  await modal.getByRole('button', { name: /取\s*消/ }).click()
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(changed, false)
+  await button(page, '编辑组合').click()
+  await button(modal, '保存修改').click()
+  await page.getByText('已更新组合任务').waitFor()
+  await button(page, '执行组合').click()
+  await modal.getByText('1. 测试任务').waitFor()
+})
+
 test('多选保存组合，按服务端顺序确认执行，展示失败和未执行结果', async t => {
   let saved = false, started = false
   const batch = { id: 'b', createdAt: '2026-12-01T01:02:03Z', steps: [

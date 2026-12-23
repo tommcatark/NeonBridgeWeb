@@ -3,9 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Input, Modal, Popconfirm, Select, Tag } from 'antd'
 import { Layers, Play, Save, Trash2 } from 'lucide-react'
 import dayjs from 'dayjs'
-import { batchesApi, type Batch, type BatchStep, type Planned, type RecoveryMode } from '@/services/api/migrationBatchApi'
+import { batchesApi, type Batch, type BatchStep, type Planned, type RecoveryMode, type TaskGroup } from '@/services/api/migrationBatchApi'
 import type { MigrationTask } from '@/types/migration'
 import { batchBusy } from './migrationMeta'
+import { MigrationGroupEditor } from './MigrationGroupEditor'
 
 const labels: Record<BatchStep['status'], string> = {
   deleted: '任务已删除', pending: '等待执行', running: '执行中', paused: '已暂停', success: '已完成',
@@ -20,16 +21,23 @@ function interrupted(batch: Batch) {
   return !active(batch) && batch.steps.some(s => s.status !== 'success')
 }
 
+function membersChanged(group: TaskGroup | undefined, batch: Batch) {
+  if (!group) return false
+  const ids = new Set(batch.steps.map(step => step.taskId))
+  return group.members.length !== batch.steps.length || group.members.some(member => !ids.has(member.id))
+}
+
 interface ProgressProps {
   batch: Batch
-  groupName?: string
+  group?: TaskGroup
   openTask: (id: string) => void
   busy: boolean
   recover: (batch: Batch, mode: RecoveryMode) => void
   cancel: (id: string) => Promise<void>
 }
 
-function BatchProgress({ batch, groupName, openTask, busy, recover, cancel }: ProgressProps) {
+function BatchProgress({ batch, group, openTask, busy, recover, cancel }: ProgressProps) {
+  const changed = membersChanged(group, batch)
   const [expanded, setExpanded] = useState(() => active(batch))
   const done = batch.steps.filter(s => s.status === 'success').length
   const percent = Math.floor(batch.steps.reduce((sum, step) =>
@@ -46,8 +54,9 @@ function BatchProgress({ batch, groupName, openTask, busy, recover, cancel }: Pr
     <div className="mt-2 rounded-md border border-line px-3 py-2 text-xs">
       <button className="flex w-full flex-wrap items-center gap-2 text-left" aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}>
-        <span className="font-medium">{groupName ?? '批次'} · {dayjs(batch.createdAt).format('MM-DD HH:mm:ss')}</span>
+        <span className="font-medium">{group?.name ?? '批次'} · {dayjs(batch.createdAt).format('MM-DD HH:mm:ss')}</span>
         <Tag color={active(batch) ? 'blue' : stopped ? 'orange' : 'green'}>{label}</Tag>
+        {changed && <Tag>原批次 · 成员已变更</Tag>}
         <span>成功 {done} / {batch.steps.length}</span>
         <span className="h-1.5 w-28 overflow-hidden rounded-full bg-hover" role="progressbar"
           aria-label="批次进度" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
@@ -66,8 +75,8 @@ function BatchProgress({ batch, groupName, openTask, busy, recover, cancel }: Pr
           : unknown ? <span className="text-warning">清洗结果待核对，请先单独处理</span>
           : <>
             <span>中断于第 {first + 1} 项 · {batch.steps[first].name}</span>
-            <Button size="small" type="primary" disabled={busy} onClick={() => recover(batch, 'continue')}>继续执行</Button>
-            <Button size="small" disabled={busy} onClick={() => recover(batch, 'restart')}>从头执行</Button>
+            <Button size="small" type="primary" disabled={busy} onClick={() => recover(batch, 'continue')}>{changed ? '继续原批次' : '继续执行'}</Button>
+            <Button size="small" disabled={busy} onClick={() => recover(batch, 'restart')}>{changed ? '从头执行原批次' : '从头执行'}</Button>
           </>}
       </div>}
       {batch.superseded && stopped && <div className="mt-1 text-ink-3">已有后续批次，保留本次执行记录</div>}
@@ -113,9 +122,10 @@ export function MigrationBatchPanel({ tasks, selected, clear, openTask }: Props)
   const client = useQueryClient()
   const [groupId, setGroupId] = useState<string>()
   const [name, setName] = useState('')
+  const [editingGroup, setEditingGroup] = useState<TaskGroup>()
   const [dialog, setDialog] = useState<{
     mode: Mode | RecoveryMode; tasks: MigrationTask[]; label?: string; groupId?: string
-    recovery?: { batchId: string; offset: number; plan: Planned[] }
+    recovery?: { batchId: string; offset: number; plan: Planned[]; changed: boolean }
   }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -169,9 +179,10 @@ export function MigrationBatchPanel({ tasks, selected, clear, openTask }: Props)
     setError('')
     try {
       const plan = await batchesApi.recoveryPreview(batch.id, mode)
+      const originalGroup = groups.find(g => g.id === batch.groupId)
       setDialog({
-        mode, tasks: plan.map(item => item.task), label: groups.find(g => g.id === batch.groupId)?.name,
-        recovery: { batchId: batch.id, offset: batch.steps.length - plan.length, plan },
+        mode, tasks: plan.map(item => item.task), label: originalGroup?.name,
+        recovery: { batchId: batch.id, offset: batch.steps.length - plan.length, plan, changed: membersChanged(originalGroup, batch) },
       })
     } catch (e) {
       message.error((e as Error).message)
@@ -237,7 +248,8 @@ export function MigrationBatchPanel({ tasks, selected, clear, openTask }: Props)
           <Select size="small" aria-label="任务组合" placeholder="已保存的组合" className="w-44" allowClear
             value={group?.id} onChange={setGroupId} loading={overview.isLoading}
             options={groups.map(g => ({ value: g.id, label: g.name + '（' + g.members.length + '）' }))} />
-          {(!latest || !interrupted(latest) || reviewed) && <Button size="small" disabled={!group || !!missing?.length || busy || (latest && active(latest))}
+          {group && <Button size="small" disabled={busy} onClick={() => setEditingGroup(group)}>编辑组合</Button>}
+          {(!latest || !interrupted(latest) || reviewed || membersChanged(group, latest)) && <Button size="small" disabled={!group || !!missing?.length || busy || (latest && active(latest))}
             onClick={() => void prepare('start', true)}>执行组合</Button>}
           {group && <Popconfirm title={'删除组合「' + group.name + '」？'} description="只删除组合，保留任务和数据。"
             okText="删除组合" cancelText="取消" onConfirm={async () => {
@@ -254,13 +266,21 @@ export function MigrationBatchPanel({ tasks, selected, clear, openTask }: Props)
       {busy && !dialog && <div role="status" className="mt-2 text-xs text-ink-2">正在处理任务，请稍候…</div>}
       {overview.error && <Alert type="error" message={overview.error.message}
         action={<Button size="small" onClick={() => void overview.refetch()}>重新加载</Button>} />}
-      {!!missing?.length && <Alert type="warning" message={'组合缺少任务，请重新保存组合：' + missing.map(m => m.name).join('、')} />}
+      {!!missing?.length && <Alert type="warning" message={'组合缺少任务，请点「编辑组合」更新成员：' + missing.map(m => m.name).join('、')} />}
       {batches.filter((b, i) => active(b) || (latest ? b.id === latest.id : i === 0) || showHistory).map(b =>
-        <BatchProgress key={b.id} batch={b} groupName={groups.find(g => g.id === b.groupId)?.name}
+        <BatchProgress key={b.id} batch={b} group={groups.find(g => g.id === b.groupId)}
           openTask={openTask} busy={busy} recover={recover} cancel={cancel} />)}
       {batches.length > 1 && <Button type="link" size="small" onClick={() => setShowHistory(!showHistory)}>
         {showHistory ? '收起历史批次' : '查看最近批次'}
       </Button>}
+
+      {editingGroup && <MigrationGroupEditor group={editingGroup} tasks={tasks}
+        onCancel={() => setEditingGroup(undefined)}
+        onSaved={() => {
+          setEditingGroup(undefined)
+          message.success('已更新组合任务')
+          void overview.refetch()
+        }} />}
 
       {dialog && <Modal open title={titles[dialog.mode] + ' · ' + dialog.tasks.length + ' 个任务'}
         okText={dialog.mode === 'save' ? '保存组合' : dialog.mode === 'delete' ? '确认删除' : '确认执行'}
@@ -272,6 +292,8 @@ export function MigrationBatchPanel({ tasks, selected, clear, openTask }: Props)
             maxLength={100} onChange={e => setName(e.target.value)} />
           <p className="mt-2 text-xs text-ink-2">保存任务引用，每次执行前都将使用最新配置重新排序。</p>
         </>}
+        {dialog.recovery?.changed && <Alert type="warning" showIcon className="mb-2"
+          message="将按原批次的任务清单执行，可能包含已移出的任务。要使用新清单，请取消后点击「执行组合」。" />}
         {dialog.mode === 'continue' && dialog.recovery && <Alert type="info" showIcon
           message={`跳过已成功的 ${dialog.recovery.offset} 项，从第 ${dialog.recovery.offset + 1} 项继续`}
           description="沿用原执行顺序，使用最新配置。请核对修改后的目标表、清洗库和依赖关系。" />}
@@ -280,7 +302,7 @@ export function MigrationBatchPanel({ tasks, selected, clear, openTask }: Props)
         {dialog.mode === 'start' && <Alert type="warning" showIcon message="按以下顺序逐个执行，失败或取消后停止，已提交的数据保留。"
           description="优先执行被外键引用的表，其余按创建时间排序。清洗 SQL 中的依赖无法完全识别，请核对顺序和写入方式。" />}
         {dialog.mode === 'delete' && <Alert type="warning" showIcon message="任务及其执行历史将永久删除，目标库中的数据保留。"
-          description="包含这些任务的组合将无法执行，需重新保存组合。" />}
+          description="包含这些任务的组合将无法执行，可通过「编辑组合」移除已删除的任务。" />}
         <ol className="my-3 max-h-[45vh] space-y-2 overflow-y-auto">
           {dialog.tasks.map((task, i) => <li key={task.id} className="break-all rounded border border-line p-2">
             <strong>{(dialog.recovery?.offset ?? 0) + i + 1}. {task.name}</strong>
