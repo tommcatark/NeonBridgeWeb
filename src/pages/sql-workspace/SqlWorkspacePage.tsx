@@ -25,7 +25,6 @@ export default function SqlWorkspacePage() {
   const {
     tabs,
     activeTabId,
-    connectionId,
     setConnectionId,
     setActiveTab,
     addTab,
@@ -36,6 +35,8 @@ export default function SqlWorkspacePage() {
   } = useSqlStore()
   const [maxRows, setMaxRows] = useState(100)
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0]
+  const connectionId = activeTab?.connectionId
+  const connectionLabels = new Map(connections.map(({ id, name, database }) => [id, `${name} · ${database}`]))
   const resultPanelRef = useRef<HTMLDivElement>(null)
   const revealResultTab = useRef<string | null>(null)
 
@@ -45,12 +46,10 @@ export default function SqlWorkspacePage() {
     resultPanelRef.current?.scrollIntoView({ block: 'nearest' })
   }, [activeTab])
 
-  // 连接列表可能来自真实后端，本地持久化的旧连接 id 失效时回退到第一个可用连接。
+  // 仅为新草稿默认选择连接。已绑定的连接失效时，等待用户重新选择。
   useEffect(() => {
-    if (connectionsLoading || connections.length === 0) return
-    if (connections.some((connection) => connection.id === connectionId)) return
-    setConnectionId(connections[0].id)
-  }, [connections, connectionsLoading, connectionId, setConnectionId])
+    if (!connectionId && connections.length) setConnectionId(connections[0].id)
+  }, [connections, connectionId, setConnectionId])
 
   const executeMutation = useMutation({
     mutationFn: (variables: RunVariables) => executeSql(variables.payload, settings?.statementTimeoutSeconds),
@@ -98,7 +97,7 @@ export default function SqlWorkspacePage() {
     executeMutation.mutate({
       tabId: tab.id,
       startedAt: Date.now(),
-      payload: { connectionId, sql: tab.sql, maxRows },
+      payload: { connectionId: tab.connectionId, sql: tab.sql, maxRows },
     })
   }
 
@@ -124,10 +123,7 @@ export default function SqlWorkspacePage() {
             optionFilterProp="label"
             className="w-[250px]"
             aria-label="选择 SQL 执行连接"
-            options={connections.map((connection) => ({
-              value: connection.id,
-              label: `${connection.name} · ${connection.database}`,
-            }))}
+            options={Array.from(connectionLabels, ([value, label]) => ({ value, label }))}
           />
         }
       />
@@ -153,15 +149,21 @@ export default function SqlWorkspacePage() {
             }
           }}
           className="shrink-0 [&_.ant-tabs-content-holder]:hidden [&_.ant-tabs-nav]:mb-0 [&_.ant-tabs-nav]:px-2"
-          items={tabs.map((tab) => ({
-            key: tab.id,
-            label: (
-              <span className="flex max-w-[150px] items-center gap-1.5">
-                {tab.running && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-running" />}
-                <span className="truncate">{tab.title}</span>
-              </span>
-            ),
-          }))}
+          items={tabs.map((tab) => {
+            const database = connectionLabels.get(tab.connectionId)
+              ?? (connectionsLoading ? '加载中…' : tab.connectionId ? '连接不可用' : '未选择连接')
+            return {
+              key: tab.id,
+              label: (
+                <span className="flex items-center gap-1.5" title={`${database} | ${tab.title}`}>
+                  {tab.running && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-running" />}
+                  <span className="max-w-[210px] truncate">{database}</span>
+                  <span className="text-ink-3">|</span>
+                  <span className="max-w-[120px] truncate">{tab.title}</span>
+                </span>
+              ),
+            }
+          })}
         />
 
         <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-2/40 px-3 py-1.5">
@@ -169,7 +171,7 @@ export default function SqlWorkspacePage() {
             <Code2 size={14} className="shrink-0 text-accent" />
             <span className="font-medium text-ink-2">PostgreSQL</span>
             <span className="hidden h-3 w-px bg-line sm:block" />
-            <span className="hidden truncate sm:block">{activeConnection?.name ?? '未选择连接'}</span>
+            <span className="hidden truncate sm:block">{connectionLabels.get(connectionId) ?? '未选择连接'}</span>
             <span className="hidden text-2xs text-ink-3 md:inline">草稿自动保存</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -214,7 +216,7 @@ export default function SqlWorkspacePage() {
             </div>
           </div>
           <div ref={resultPanelRef} className="min-h-0 min-w-0 border-t border-line">
-            <SqlExecutionPanel execution={activeTab.execution} running={activeTab.running} />
+            <SqlExecutionPanel key={activeTab.id} execution={activeTab.execution} running={activeTab.running} />
           </div>
         </div>
       </div>

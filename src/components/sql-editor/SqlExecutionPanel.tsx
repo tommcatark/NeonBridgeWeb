@@ -1,6 +1,6 @@
 import { Alert, Spin } from 'antd'
 import { CheckCircle2, Table2, TerminalSquare } from 'lucide-react'
-import dayjs from 'dayjs'
+import { formatBeijingTimestamp } from './queryTime'
 import { EmptyState } from '@/components/common/EmptyState'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { SqlResultGrid } from './SqlResultGrid'
@@ -30,7 +30,11 @@ export function SqlExecutionPanel({ execution, running }: SqlExecutionPanelProps
             <span>{execution.durationMs} ms</span>
             {result && <span>{result.rowCount} 行</span>}
             {execution.affectedRows !== undefined && <span>影响 {execution.affectedRows} 行</span>}
-            <span>{dayjs(execution.executedAt).format('HH:mm:ss')}</span>
+            {execution.executedAt && (
+              <time dateTime={execution.executedAt}>
+                北京时间 {formatBeijingTimestamp(execution.executedAt).slice(11, 19)}
+              </time>
+            )}
           </div>
         )}
       </div>

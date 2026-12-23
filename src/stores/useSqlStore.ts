@@ -6,17 +6,19 @@ export interface SqlTab {
   id: string
   title: string
   sql: string
+  connectionId: string
   running: boolean
   execution?: QueryExecution
 }
 
 const DEFAULT_SQL = 'SELECT current_database(), current_user;'
 
-function createTab(index: number, sql = DEFAULT_SQL): SqlTab {
+function createTab(index: number, connectionId = '', sql = DEFAULT_SQL): SqlTab {
   return {
     id: `tab-${Date.now().toString(36)}-${index}-${Math.random().toString(36).slice(2, 6)}`,
     title: `查询 ${index}`,
     sql,
+    connectionId,
     running: false,
   }
 }
@@ -24,11 +26,10 @@ function createTab(index: number, sql = DEFAULT_SQL): SqlTab {
 interface SqlWorkspaceState {
   tabs: SqlTab[]
   activeTabId: string
-  connectionId: string
   tabSequence: number
   setConnectionId: (id: string) => void
   setActiveTab: (id: string) => void
-  addTab: (options?: { title?: string; sql?: string; activate?: boolean }) => string
+  addTab: (options?: { connectionId?: string; title?: string; sql?: string; activate?: boolean }) => string
   closeTab: (id: string) => void
   updateSql: (id: string, sql: string) => void
   setRunning: (id: string, running: boolean) => void
@@ -40,13 +41,20 @@ export const useSqlStore = create<SqlWorkspaceState>()(
     (set, get) => ({
       tabs: [createTab(1)],
       activeTabId: '',
-      connectionId: '',
       tabSequence: 1,
-      setConnectionId: (connectionId) => set({ connectionId }),
+      setConnectionId: (connectionId) => set((state) => ({
+        tabs: state.tabs.map((tab) =>
+          tab.id === state.activeTabId && tab.connectionId !== connectionId
+            ? { ...tab, connectionId, execution: undefined }
+            : tab,
+        ),
+      })),
       setActiveTab: (activeTabId) => set({ activeTabId }),
       addTab: (options) => {
-        const sequence = get().tabSequence + 1
-        const tab = createTab(sequence, options?.sql ?? DEFAULT_SQL)
+        const { tabs, activeTabId, tabSequence } = get()
+        const sequence = tabSequence + 1
+        const connectionId = options?.connectionId ?? tabs.find((tab) => tab.id === activeTabId)?.connectionId
+        const tab = createTab(sequence, connectionId, options?.sql)
         if (options?.title) tab.title = options.title
         set((state) => ({
           tabs: [...state.tabs, tab],
@@ -87,16 +95,21 @@ export const useSqlStore = create<SqlWorkspaceState>()(
       partialize: (state) => ({
         tabs: state.tabs.map((tab) => ({ ...tab, execution: undefined, running: false })),
         activeTabId: state.activeTabId,
-        connectionId: state.connectionId,
         tabSequence: state.tabSequence,
       }),
       merge: (persisted, current) => {
-        const state = persisted as Partial<SqlWorkspaceState> | undefined
+        // 旧版草稿只有一个共享连接，升级时将它分配给每个已有页签。
+        const state = persisted as (Partial<SqlWorkspaceState> & { connectionId?: string }) | undefined
         const tabs = state?.tabs?.length ? state.tabs : current.tabs
         return {
           ...current,
-          ...state,
-          tabs: tabs.map((tab) => ({ ...tab, execution: undefined, running: false })),
+          tabSequence: state?.tabSequence ?? tabs.length,
+          tabs: tabs.map((tab) => ({
+            ...tab,
+            connectionId: tab.connectionId ?? state?.connectionId ?? '',
+            execution: undefined,
+            running: false,
+          })),
           activeTabId:
             state?.activeTabId && tabs.some((tab) => tab.id === state.activeTabId)
               ? state.activeTabId

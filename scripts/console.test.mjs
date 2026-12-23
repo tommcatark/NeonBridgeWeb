@@ -41,8 +41,8 @@ const detail = {
 const settings = { workspaceName: '测试空间', defaultBatchSize: 1000, statementTimeoutSeconds: 10, logRetentionDays: 0 }
 const catalog = { database: 'demo', schemas: [{ name: 'public' }], tables: [{ schema: 'public', name: 'orders', kind: 'table' }] }
 
-async function open(t, path, mocks = {}) {
-  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1440, height: 960 } })
+async function open(t, path, mocks = {}, timezoneId) {
+  const page = await browser.newPage({ timezoneId, serviceWorkers: 'block', viewport: { width: 1440, height: 960 } })
   const errors = []
   const routes = {
     'GET /migration-batches': { groups: [], batches: [] },
@@ -250,6 +250,149 @@ test('只读查询展示截断提示和服务端错误', async t => {
   await page.getByText('模拟查询失败').waitFor()
 })
 
+test('查询时间和执行时间使用北京时间，保留微秒和原始复制值', async t => {
+  const raw = '2026-12-22T16:00:01.123456Z'
+  const columns = ['timestamptz', 'timestamp', 'timestamp with time zone', 'timestamp without time zone',
+    'date', 'time', 'text', 'timestamp', 'timestamptz'].map((dataType, i) => ({ key: 'c' + i, title: 'c' + i, dataType }))
+  const row = {
+    c0: raw, c1: '2026-12-31T19:00Z', c2: '2026-12-23T06:00:00-05:00', c3: '2026-12-23 12:30:00',
+    c4: '2026-12-22', c5: '22:00:00', c6: raw, c7: 'infinity', c8: null,
+  }
+  const page = await open(t, '/sql', {
+    'POST /sql/execute': { status: 'success', executedAt: '2026-12-22T16:01:02Z', durationMs: 3,
+      result: { columns, rows: [row], rowCount: 1 } },
+  }, 'America/Los_Angeles')
+  await button(page, '执\\s*行').click()
+  await page.getByText('北京时间 00:01:02').waitFor()
+  const cells = page.getByRole('table', { name: '查询结果' }).getByRole('cell')
+  await cells.first().waitFor()
+  const expected = ['2026-12-23 00:00:01.123456', '2027-01-01 03:00:00', '2026-12-23 19:00:00',
+    row.c3, row.c4, row.c5, row.c6, row.c7, 'NULL']
+  assert.deepEqual(await cells.allTextContents(), expected)
+  assert.equal(await cells.first().locator('span').getAttribute('title'), expected[0])
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text } } })
+  })
+  await cells.first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '复制单元格' }).click()
+  assert.equal(await page.evaluate(() => window.copied), raw)
+})
+
+test('结果只固定顶部字段名，右键复制原始值和空格分隔的字段名', async t => {
+  const columns = Array.from({ length: 16 }, (_, i) => ({
+    key: 'c' + i, title: i < 2 ? 'id' : 'field_' + i, dataType: 'varchar',
+  }))
+  const longText = '  完整内容'.repeat(80) + '\n第二行  '
+  const rows = Array.from({ length: 51 }, (_, i) => ({ c0: i, c1: longText, c2: null, c3: false }))
+  const page = await open(t, '/sql', {
+    'POST /sql/execute': { status: 'success', result: { columns, rows, rowCount: rows.length } },
+  })
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async text => { window.copied = text },
+    } })
+  })
+  await button(page, '执\\s*行').click()
+  const grid = page.getByRole('table', { name: '查询结果' })
+  const headers = grid.getByRole('columnheader')
+  await headers.first().waitFor()
+  const titles = columns.map(col => col.title)
+  assert.deepEqual(await headers.allTextContents(), titles)
+  const cells = grid.getByRole('cell')
+  const copy = async (locator, label, expected) => {
+    await locator.click({ button: 'right' })
+    const menu = page.getByRole('menuitem', { name: label, exact: true })
+    await menu.click()
+    await menu.waitFor({ state: 'hidden' })
+    assert.equal(await page.evaluate(() => window.copied), expected)
+  }
+  await copy(cells.nth(1), '复制单元格', longText)
+  await copy(cells.nth(2), '复制单元格', 'NULL')
+  await copy(cells.nth(3), '复制单元格', 'false')
+  await copy(cells.nth(0), '复制单元格', '0')
+  await copy(cells.nth(3), '复制字段名', 'field_3')
+  await copy(headers.nth(1), '复制所有字段名', titles.join(' '))
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('denied') } })
+  await cells.first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '复制单元格' }).click()
+  await page.getByText('复制失败，请检查浏览器剪贴板权限').waitFor()
+  const before = await headers.first().boundingBox()
+  const cell = await cells.first().boundingBox()
+  await grid.evaluate(table => table.parentElement.scrollTo(300, 400))
+  const after = await headers.first().boundingBox()
+  const moved = await cells.first().boundingBox()
+  assert.ok(Math.abs(after.y - before.y) < 1 && moved.y < cell.y - 250)
+  assert.ok(after.x < before.x - 150 && moved.x < cell.x - 150)
+  await page.locator('.ant-pagination-item-2').click()
+  await cells.first().getByText('50', { exact: true }).waitFor()
+  assert.equal(await grid.evaluate(table => table.parentElement.scrollTop), 0)
+})
+
+test('查询页签独立绑定数据库、恢复结果，切库清除旧结果并保存选择', async t => {
+  const page = await open(t, '/sql', {
+    'GET /connections': [connections[0], { ...connections[1], database: 'zhiyu' }],
+    'POST /sql/execute': ({ connectionId }) => ({
+      status: 'success', result: { columns: [{ key: 'db', title: 'db', dataType: 'text' }],
+        rows: [{ db: 'result-' + connectionId }], rowCount: 1 },
+    }),
+  })
+  const tab = name => page.getByRole('tab').filter({ hasText: name })
+  const source = tab('source-db · demo')
+  const target = tab('target-db · zhiyu')
+  const run = button(page, '执\\s*行')
+  const choose = async label => {
+    await page.locator('.ant-select[aria-label="选择 SQL 执行连接"] .ant-select-selector').click()
+    await page.locator('.ant-select-item-option-content:visible').filter({ hasText: label }).click()
+  }
+  await source.waitFor()
+  await run.click()
+  await page.getByText('result-source').waitFor()
+  await page.locator('.ant-tabs-nav-add:visible').first().click()
+  await source.nth(1).waitFor()
+  await choose('target-db · zhiyu')
+  await target.waitFor()
+  await run.click()
+  await page.getByText('result-target').waitFor()
+  await source.click()
+  await page.getByText('result-source').waitFor()
+  await run.click()
+  await page.getByText('result-source').waitFor()
+  await target.click()
+  await page.getByText('result-target').waitFor()
+  await choose('source-db · demo')
+  await page.getByText('准备执行查询').waitFor()
+  await choose('target-db · zhiyu')
+  await page.reload()
+  await target.waitFor()
+  assert.equal(await target.getAttribute('aria-selected'), 'true')
+  await source.click()
+  await run.click()
+  await page.getByText('result-source').waitFor()
+})
+
+test('旧草稿保留共享连接，从数据库浏览器打开新查询不改变原页签', async t => {
+  const page = await open(t, '/sql', {
+    'POST /sql/execute': { status: 'success', durationMs: 1 },
+    'GET /connections/source/tables/public/orders': {
+      ...catalog.tables[0], columns: [], indexes: [], constraints: [], ddl: 'CREATE TABLE orders (...)',
+    },
+  })
+  await page.evaluate(() => localStorage.setItem('neonbridge.sql', JSON.stringify({
+    version: 0, state: { connectionId: 'target', activeTabId: 'a', tabSequence: 1,
+      tabs: [{ id: 'a', title: '旧草稿', sql: 'SELECT 42' }] },
+  })))
+  await page.goto('http://localhost/browser')
+  await page.getByText('在 SQL 中打开').click()
+  const tabs = page.getByRole('tab')
+  await tabs.filter({ hasText: 'source-db · demo' }).filter({ hasText: 'orders' }).waitFor()
+  await tabs.filter({ hasText: 'target-db · demo' }).filter({ hasText: '旧草稿' }).click()
+  const req = request(page, 'POST', '/sql/execute')
+  await button(page, '执\\s*行').click()
+  const { connectionId, sql } = (await req).postDataJSON()
+  assert.equal(connectionId, 'target')
+  assert.equal(sql, 'SELECT 42')
+})
+
 test('迁移完成后清洗失败可单独重试，提交当前任务版本', async t => {
   const failed = { ...task, status: 'failed', phase: 'failed', cleaningStatus: 'failed', cleaningName: 'source-db' }
   const page = await open(t, '/monitor', {
@@ -299,6 +442,68 @@ test('筛选清空选择，全选排除排队任务，批量删除前显示名�
   assert.equal(deletes, 1)
 })
 
+test('中断组合预览最新配置，只重试清洗并继续未执行的任务，也可从头执行', async t => {
+  const fixed = { ...task, version: 4, name: '已修复的任务', cleaningName: '目标库' }
+  const last = { ...other, id: 'last', name: '末尾任务' }
+  const batch = { id: 'batch', groupId: group.id, createdAt: '2026-12-01T01:02:03Z', steps: [
+    { taskId: other.id, name: other.name, status: 'success' },
+    { taskId: task.id, name: task.name, status: 'failed', cleaningStatus: 'failed' },
+    { taskId: last.id, name: last.name, status: 'skipped' },
+  ] }
+  const api = '/migration-batches/batch'
+  const page = await open(t, '/migrations', {
+    'GET /migrations': [other, task, last],
+    'GET /migration-batches': { groups: [{ ...group, members: [other, task, last] }], batches: [batch] },
+    ['POST ' + api + '/continue/preview']: [{ task: fixed, action: 'cleaning' }, { task: last, action: 'copy' }],
+    ['POST ' + api + '/restart/preview']: [other, fixed, last].map(task => ({ task, action: 'copy' })),
+    ['POST ' + api + '/continue']: { id: 'new-attempt' },
+  })
+  await page.reload()
+  const modal = page.getByRole('dialog')
+  await button(page, '从头执行').click()
+  await modal.getByText('1. 主表任务').waitFor()
+  await modal.getByText(/将从第一项重新迁移全部数据/).waitFor()
+  await modal.getByRole('button', { name: /取\s*消/ }).click()
+  await modal.waitFor({ state: 'hidden' })
+  await button(page, '继续执行').click()
+  await modal.getByText(/跳过已成功的 1 项，从第 2 项继续/).waitFor()
+  await modal.getByText('2. 已修复的任务').waitFor()
+  await modal.getByText('第 4 版').waitFor()
+  await modal.getByText('仅重试清洗 · 目标库').waitFor()
+  await modal.getByText('3. 末尾任务').waitFor()
+  assert.equal(await modal.getByText('1. 主表任务').count(), 0)
+  const submitted = request(page, 'POST', api + '/continue')
+  await button(modal, '确认执行').click()
+  assert.deepEqual((await submitted).postDataJSON(), [{ id: task.id, version: 4 }, { id: last.id, version: 3 }])
+})
+
+test('取消组合后可继续，未知清洗结果和已有后续批次禁止直接重放', async t => {
+  const batch = { id: 'b', createdAt: '2026-12-01T01:02:03Z', steps: [
+    { taskId: other.id, name: other.name, status: 'success' },
+    { taskId: task.id, name: task.name, status: 'running', progress: 10 },
+  ] }
+  const page = await open(t, '/migrations', {
+    'GET /migration-batches': () => ({ groups: [], batches: [batch] }),
+    'POST /migration-batches/b/cancel': () => { batch.steps[1].status = 'cancelled'; return {} },
+  })
+  batch.steps[1].cleaningStatus = 'running'
+  await page.reload()
+  assert.ok(await button(page, '清洗中，暂不能取消').isDisabled())
+  batch.steps[1].cleaningStatus = null
+  await page.reload()
+  await button(page, '取消执行').click()
+  await button(page, '确认取消').click()
+  await button(page, '继续执行').waitFor()
+  batch.steps[1].cleaningStatus = 'unknown'
+  await page.reload()
+  await page.getByText('清洗结果待核对，请先单独处理').waitFor()
+  assert.equal(await button(page, '继续执行').count(), 0)
+  batch.superseded = true
+  await page.reload()
+  await page.getByText('已有后续批次，保留本次执行记录').waitFor()
+  assert.equal(await button(page, '从头执行').count(), 0)
+})
+
 test('多选保存组合，按服务端顺序确认执行，展示失败和未执行结果', async t => {
   let saved = false, started = false
   const batch = { id: 'b', createdAt: '2026-12-01T01:02:03Z', steps: [
@@ -330,6 +535,7 @@ test('多选保存组合，按服务端顺序确认执行，展示失败和未�
   await modal.getByText('2. 测试任务').waitFor()
   const start = request(page, 'POST', '/migration-batches')
   await button(modal, '确认执行').click()
+  assert.equal(new URL((await start).url()).searchParams.get('groupId'), group.id)
   assert.deepEqual((await start).postDataJSON(), [...selection].reverse())
   await page.reload()
   await page.getByText('查看结果').click()

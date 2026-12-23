@@ -15,7 +15,6 @@ export default function DatabaseBrowserPage() {
   const navigate = useNavigate()
   const activeSourceId = useConnectionStore((state) => state.activeSourceId)
   const addTab = useSqlStore((state) => state.addTab)
-  const setSqlConnectionId = useSqlStore((state) => state.setConnectionId)
   const { data: connections = [], isLoading: connectionsLoading } = useConnections()
   const [connectionId, setConnectionId] = useState(activeSourceId ?? '')
   const [keyword, setKeyword] = useState('')
@@ -50,8 +49,8 @@ export default function DatabaseBrowserPage() {
 
   const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"'
   const openInSql = (detail: TableDetail) => {
-    setSqlConnectionId(connectionId)
     addTab({
+      connectionId,
       title: detail.name,
       sql: `SELECT *\nFROM ${quote(detail.schema)}.${quote(detail.name)}\nLIMIT 100;`,
     })
